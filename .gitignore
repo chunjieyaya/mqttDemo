@@ -1,0 +1,14 @@
+# Visual Studio 临时文件夹
+.vs/
+
+# 编译输出
+bin/
+obj/
+
+# 用户特定文件
+*.user
+*.userosscache
+*.sln.docstates
+
+# 其他可能存在的临时文件
+*.log

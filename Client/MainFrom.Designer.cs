@@ -1,4 +1,4 @@
-using MaterialSkin.Controls;
+
 
 namespace TestMqtt;
 
@@ -19,6 +19,7 @@ partial class MainFrom
 
     private void InitializeComponent()
     {
+        System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(MainFrom));
         menuStrip1 = new MenuStrip();
         连接ToolStripMenuItem = new ToolStripMenuItem();
         连接ToolStripMenuItem1 = new ToolStripMenuItem();
@@ -29,13 +30,13 @@ partial class MainFrom
         panelLeft = new Panel();
         groupBoxSubscriptions = new GroupBox();
         flowLayoutPanelSubscriptions = new FlowLayoutPanel();
-        buttonAddSubscription = new MaterialButton();
+        buttonAddSubscription = new Button();
         groupBoxConnection = new GroupBox();
         panelPortUnderline = new Panel();
         panelUsernameUnderline = new Panel();
         panelPasswordUnderline = new Panel();
         panelServerUnderline = new Panel();
-        buttonConnect = new MaterialButton();
+        buttonConnect = new Button();
         textBoxPassword = new TextBox();
         labelPassword = new Label();
         textBoxUsername = new TextBox();
@@ -45,30 +46,25 @@ partial class MainFrom
         textBoxServer = new TextBox();
         labelServer = new Label();
         panelRight = new Panel();
-        groupBoxPublish = new GroupBox();
-        comboBoxPublishTopic = new ComboBox();
-        labelPublishTopic = new Label();
-        comboBoxPublishType = new ComboBox();
-        labelPublishType = new Label();
-        textBoxPublishMessage = new MaterialMultiLineTextBox();
-        labelPublishMessage = new Label();
-        buttonPublish = new MaterialButton();
         groupBoxLogs = new GroupBox();
         richTextBoxLogs = new RichTextBox();
         groupBoxFilter = new GroupBox();
         comboBoxFilterTopic = new ComboBox();
         labelFilterTopic = new Label();
-        textBoxFilterRegex = new MaterialTextBox();
+        textBoxFilterRegex = new TextBox();
         labelFilterRegex = new Label();
+        groupBoxPublish = new GroupBox();
+        comboBoxPublishTopic = new ComboBox();
+        comboBoxPublishType = new ComboBox();
+        labelPublishType = new Label();
+        textBoxPublishMessage = new TextBox();
+        labelPublishMessage = new Label();
+        buttonPublish = new Button();
+        labelPublishTopic = new Label();
         statusStrip1 = new StatusStrip();
         toolStripStatusLabelConnection = new ToolStripStatusLabel();
         toolStripStatusLabelSubscriptions = new ToolStripStatusLabel();
         toolStripStatusLabelIP = new ToolStripStatusLabel();
-        panelTitleBar = new Panel();
-        buttonMinimize = new MaterialButton();
-        buttonMaximize = new MaterialButton();
-        buttonClose = new MaterialButton();
-        labelTitle = new Label();
         menuStrip1.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)splitContainer1).BeginInit();
         splitContainer1.Panel1.SuspendLayout();
@@ -78,19 +74,19 @@ partial class MainFrom
         groupBoxSubscriptions.SuspendLayout();
         groupBoxConnection.SuspendLayout();
         panelRight.SuspendLayout();
-        groupBoxPublish.SuspendLayout();
         groupBoxLogs.SuspendLayout();
         groupBoxFilter.SuspendLayout();
+        groupBoxPublish.SuspendLayout();
         statusStrip1.SuspendLayout();
-        panelTitleBar.SuspendLayout();
         SuspendLayout();
         // 
         // menuStrip1
         // 
+        menuStrip1.ImageScalingSize = new Size(24, 24);
         menuStrip1.Items.AddRange(new ToolStripItem[] { 连接ToolStripMenuItem, 设置ToolStripMenuItem, 关于ToolStripMenuItem });
-        menuStrip1.Location = new Point(3, 40);
+        menuStrip1.Location = new Point(2, 2);
         menuStrip1.Name = "menuStrip1";
-        menuStrip1.Size = new Size(1194, 25);
+        menuStrip1.Size = new Size(1071, 25);
         menuStrip1.TabIndex = 1;
         menuStrip1.Text = "menuStrip1";
         // 
@@ -130,7 +126,7 @@ partial class MainFrom
         // splitContainer1
         // 
         splitContainer1.Dock = DockStyle.Fill;
-        splitContainer1.Location = new Point(3, 65);
+        splitContainer1.Location = new Point(2, 27);
         splitContainer1.Name = "splitContainer1";
         // 
         // splitContainer1.Panel1
@@ -140,8 +136,8 @@ partial class MainFrom
         // splitContainer1.Panel2
         // 
         splitContainer1.Panel2.Controls.Add(panelRight);
-        splitContainer1.Size = new Size(1194, 610);
-        splitContainer1.SplitterDistance = 350;
+        splitContainer1.Size = new Size(1071, 630);
+        splitContainer1.SplitterDistance = 313;
         splitContainer1.TabIndex = 2;
         // 
         // panelLeft
@@ -151,7 +147,7 @@ partial class MainFrom
         panelLeft.Dock = DockStyle.Fill;
         panelLeft.Location = new Point(0, 0);
         panelLeft.Name = "panelLeft";
-        panelLeft.Size = new Size(350, 610);
+        panelLeft.Size = new Size(313, 630);
         panelLeft.TabIndex = 0;
         // 
         // groupBoxSubscriptions
@@ -161,7 +157,7 @@ partial class MainFrom
         groupBoxSubscriptions.Dock = DockStyle.Fill;
         groupBoxSubscriptions.Location = new Point(0, 236);
         groupBoxSubscriptions.Name = "groupBoxSubscriptions";
-        groupBoxSubscriptions.Size = new Size(350, 374);
+        groupBoxSubscriptions.Size = new Size(313, 394);
         groupBoxSubscriptions.TabIndex = 1;
         groupBoxSubscriptions.TabStop = false;
         groupBoxSubscriptions.Text = "订阅主题";
@@ -171,30 +167,20 @@ partial class MainFrom
         flowLayoutPanelSubscriptions.AutoScroll = true;
         flowLayoutPanelSubscriptions.Dock = DockStyle.Fill;
         flowLayoutPanelSubscriptions.FlowDirection = FlowDirection.TopDown;
-        flowLayoutPanelSubscriptions.Location = new Point(3, 55);
+        flowLayoutPanelSubscriptions.Location = new Point(3, 45);
         flowLayoutPanelSubscriptions.Name = "flowLayoutPanelSubscriptions";
-        flowLayoutPanelSubscriptions.Size = new Size(344, 316);
+        flowLayoutPanelSubscriptions.Size = new Size(307, 346);
         flowLayoutPanelSubscriptions.TabIndex = 1;
         flowLayoutPanelSubscriptions.WrapContents = false;
         // 
         // buttonAddSubscription
         // 
-        buttonAddSubscription.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        buttonAddSubscription.Density = MaterialButton.MaterialButtonDensity.Default;
-        buttonAddSubscription.Depth = 0;
         buttonAddSubscription.Dock = DockStyle.Top;
-        buttonAddSubscription.HighEmphasis = true;
-        buttonAddSubscription.Icon = null;
         buttonAddSubscription.Location = new Point(3, 19);
-        buttonAddSubscription.Margin = new Padding(4, 6, 4, 6);
-        buttonAddSubscription.MouseState = MaterialSkin.MouseState.HOVER;
         buttonAddSubscription.Name = "buttonAddSubscription";
-        buttonAddSubscription.NoAccentTextColor = Color.Empty;
-        buttonAddSubscription.Size = new Size(344, 36);
+        buttonAddSubscription.Size = new Size(307, 26);
         buttonAddSubscription.TabIndex = 0;
         buttonAddSubscription.Text = "+ 添加订阅";
-        buttonAddSubscription.Type = MaterialButton.MaterialButtonType.Contained;
-        buttonAddSubscription.UseAccentColor = false;
         buttonAddSubscription.UseVisualStyleBackColor = true;
         buttonAddSubscription.Click += ButtonAddSubscription_Click;
         // 
@@ -216,7 +202,7 @@ partial class MainFrom
         groupBoxConnection.Dock = DockStyle.Top;
         groupBoxConnection.Location = new Point(0, 0);
         groupBoxConnection.Name = "groupBoxConnection";
-        groupBoxConnection.Size = new Size(350, 236);
+        groupBoxConnection.Size = new Size(313, 236);
         groupBoxConnection.TabIndex = 0;
         groupBoxConnection.TabStop = false;
         groupBoxConnection.Text = "连接信息";
@@ -224,52 +210,42 @@ partial class MainFrom
         // panelPortUnderline
         // 
         panelPortUnderline.BackColor = Color.Gray;
-        panelPortUnderline.Location = new Point(53, 89);
+        panelPortUnderline.Location = new Point(59, 89);
         panelPortUnderline.Name = "panelPortUnderline";
-        panelPortUnderline.Size = new Size(270, 2);
+        panelPortUnderline.Size = new Size(237, 2);
         panelPortUnderline.TabIndex = 13;
         // 
         // panelUsernameUnderline
         // 
         panelUsernameUnderline.BackColor = Color.Gray;
-        panelUsernameUnderline.Location = new Point(53, 122);
+        panelUsernameUnderline.Location = new Point(59, 122);
         panelUsernameUnderline.Name = "panelUsernameUnderline";
-        panelUsernameUnderline.Size = new Size(270, 2);
+        panelUsernameUnderline.Size = new Size(237, 2);
         panelUsernameUnderline.TabIndex = 12;
         // 
         // panelPasswordUnderline
         // 
         panelPasswordUnderline.BackColor = Color.Gray;
-        panelPasswordUnderline.Location = new Point(53, 156);
+        panelPasswordUnderline.Location = new Point(59, 156);
         panelPasswordUnderline.Name = "panelPasswordUnderline";
-        panelPasswordUnderline.Size = new Size(270, 2);
+        panelPasswordUnderline.Size = new Size(237, 2);
         panelPasswordUnderline.TabIndex = 11;
         // 
         // panelServerUnderline
         // 
         panelServerUnderline.BackColor = Color.Gray;
-        panelServerUnderline.Location = new Point(55, 52);
+        panelServerUnderline.Location = new Point(59, 52);
         panelServerUnderline.Name = "panelServerUnderline";
-        panelServerUnderline.Size = new Size(270, 2);
+        panelServerUnderline.Size = new Size(237, 2);
         panelServerUnderline.TabIndex = 10;
         // 
         // buttonConnect
         // 
-        buttonConnect.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        buttonConnect.Density = MaterialButton.MaterialButtonDensity.Default;
-        buttonConnect.Depth = 0;
-        buttonConnect.HighEmphasis = true;
-        buttonConnect.Icon = null;
         buttonConnect.Location = new Point(6, 184);
-        buttonConnect.Margin = new Padding(4, 6, 4, 6);
-        buttonConnect.MouseState = MaterialSkin.MouseState.HOVER;
         buttonConnect.Name = "buttonConnect";
-        buttonConnect.NoAccentTextColor = Color.Empty;
-        buttonConnect.Size = new Size(64, 36);
+        buttonConnect.Size = new Size(41, 26);
         buttonConnect.TabIndex = 9;
         buttonConnect.Text = "连接";
-        buttonConnect.Type = MaterialButton.MaterialButtonType.Contained;
-        buttonConnect.UseAccentColor = false;
         buttonConnect.UseVisualStyleBackColor = true;
         buttonConnect.Click += ButtonConnect_Click;
         // 
@@ -277,16 +253,16 @@ partial class MainFrom
         // 
         textBoxPassword.BorderStyle = BorderStyle.None;
         textBoxPassword.Font = new Font("Microsoft Sans Serif", 12F);
-        textBoxPassword.Location = new Point(53, 131);
+        textBoxPassword.Location = new Point(59, 131);
         textBoxPassword.Name = "textBoxPassword";
         textBoxPassword.PasswordChar = '*';
-        textBoxPassword.Size = new Size(270, 19);
+        textBoxPassword.Size = new Size(237, 19);
         textBoxPassword.TabIndex = 7;
         // 
         // labelPassword
         // 
         labelPassword.AutoSize = true;
-        labelPassword.Location = new Point(10, 134);
+        labelPassword.Location = new Point(11, 134);
         labelPassword.Name = "labelPassword";
         labelPassword.Size = new Size(35, 17);
         labelPassword.TabIndex = 6;
@@ -296,15 +272,15 @@ partial class MainFrom
         // 
         textBoxUsername.BorderStyle = BorderStyle.None;
         textBoxUsername.Font = new Font("Microsoft Sans Serif", 12F);
-        textBoxUsername.Location = new Point(53, 97);
+        textBoxUsername.Location = new Point(59, 97);
         textBoxUsername.Name = "textBoxUsername";
-        textBoxUsername.Size = new Size(270, 19);
+        textBoxUsername.Size = new Size(237, 19);
         textBoxUsername.TabIndex = 5;
         // 
         // labelUsername
         // 
         labelUsername.AutoSize = true;
-        labelUsername.Location = new Point(6, 97);
+        labelUsername.Location = new Point(11, 97);
         labelUsername.Name = "labelUsername";
         labelUsername.Size = new Size(35, 17);
         labelUsername.TabIndex = 4;
@@ -314,16 +290,16 @@ partial class MainFrom
         // 
         textBoxPort.BorderStyle = BorderStyle.None;
         textBoxPort.Font = new Font("Microsoft Sans Serif", 12F);
-        textBoxPort.Location = new Point(53, 64);
+        textBoxPort.Location = new Point(59, 64);
         textBoxPort.Name = "textBoxPort";
-        textBoxPort.Size = new Size(270, 19);
+        textBoxPort.Size = new Size(237, 19);
         textBoxPort.TabIndex = 3;
         textBoxPort.Text = "1883";
         // 
         // labelPort
         // 
         labelPort.AutoSize = true;
-        labelPort.Location = new Point(10, 66);
+        labelPort.Location = new Point(11, 66);
         labelPort.Name = "labelPort";
         labelPort.Size = new Size(35, 17);
         labelPort.TabIndex = 2;
@@ -334,9 +310,9 @@ partial class MainFrom
         textBoxServer.BackColor = Color.White;
         textBoxServer.BorderStyle = BorderStyle.FixedSingle;
         textBoxServer.Font = new Font("Microsoft Sans Serif", 12F);
-        textBoxServer.Location = new Point(53, 27);
+        textBoxServer.Location = new Point(59, 27);
         textBoxServer.Name = "textBoxServer";
-        textBoxServer.Size = new Size(270, 26);
+        textBoxServer.Size = new Size(238, 26);
         textBoxServer.TabIndex = 1;
         textBoxServer.Text = "localhost";
         // 
@@ -357,107 +333,8 @@ partial class MainFrom
         panelRight.Dock = DockStyle.Fill;
         panelRight.Location = new Point(0, 0);
         panelRight.Name = "panelRight";
-        panelRight.Size = new Size(840, 610);
+        panelRight.Size = new Size(754, 630);
         panelRight.TabIndex = 0;
-        // 
-        // groupBoxPublish
-        // 
-        groupBoxPublish.Controls.Add(comboBoxPublishTopic);
-        groupBoxPublish.Controls.Add(comboBoxPublishType);
-        groupBoxPublish.Controls.Add(labelPublishType);
-        groupBoxPublish.Controls.Add(textBoxPublishMessage);
-        groupBoxPublish.Controls.Add(labelPublishMessage);
-        groupBoxPublish.Controls.Add(buttonPublish);
-        groupBoxPublish.Controls.Add(labelPublishTopic);
-        groupBoxPublish.Dock = DockStyle.Bottom;
-        groupBoxPublish.Location = new Point(0, 460);
-        groupBoxPublish.Name = "groupBoxPublish";
-        groupBoxPublish.Size = new Size(840, 150);
-        groupBoxPublish.TabIndex = 2;
-        groupBoxPublish.TabStop = false;
-        groupBoxPublish.Text = "发送消息";
-        // 
-        // comboBoxPublishTopic
-        // 
-        comboBoxPublishTopic.FormattingEnabled = true;
-        comboBoxPublishTopic.Location = new Point(70, 25);
-        comboBoxPublishTopic.Name = "comboBoxPublishTopic";
-        comboBoxPublishTopic.Size = new Size(300, 25);
-        comboBoxPublishTopic.TabIndex = 0;
-        // 
-        // labelPublishTopic
-        // 
-        labelPublishTopic.AutoSize = true;
-        labelPublishTopic.Location = new Point(10, 28);
-        labelPublishTopic.Name = "labelPublishTopic";
-        labelPublishTopic.Size = new Size(35, 17);
-        labelPublishTopic.TabIndex = 1;
-        labelPublishTopic.Text = "主题:";
-        // 
-        // comboBoxPublishType
-        // 
-        comboBoxPublishType.DropDownStyle = ComboBoxStyle.DropDownList;
-        comboBoxPublishType.FormattingEnabled = true;
-        comboBoxPublishType.Items.AddRange(new object[] { "纯文本", "JSON", "XML", "二进制", "十六进制" });
-        comboBoxPublishType.Location = new Point(440, 25);
-        comboBoxPublishType.Name = "comboBoxPublishType";
-        comboBoxPublishType.Size = new Size(120, 25);
-        comboBoxPublishType.TabIndex = 2;
-        // 
-        // labelPublishType
-        // 
-        labelPublishType.AutoSize = true;
-        labelPublishType.Location = new Point(380, 28);
-        labelPublishType.Name = "labelPublishType";
-        labelPublishType.Size = new Size(35, 17);
-        labelPublishType.TabIndex = 3;
-        labelPublishType.Text = "类型:";
-        // 
-        // textBoxPublishMessage
-        // 
-        textBoxPublishMessage.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        textBoxPublishMessage.BackColor = Color.FromArgb(255, 255, 255);
-        textBoxPublishMessage.BorderStyle = BorderStyle.None;
-        textBoxPublishMessage.Depth = 0;
-        textBoxPublishMessage.Font = new Font("Microsoft Sans Serif", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
-        textBoxPublishMessage.ForeColor = Color.FromArgb(222, 0, 0, 0);
-        textBoxPublishMessage.Location = new Point(70, 60);
-        textBoxPublishMessage.MaxLength = 32767;
-        textBoxPublishMessage.MouseState = MaterialSkin.MouseState.OUT;
-        textBoxPublishMessage.Name = "textBoxPublishMessage";
-        textBoxPublishMessage.Size = new Size(656, 50);
-        textBoxPublishMessage.TabIndex = 4;
-        textBoxPublishMessage.Text = "";
-        // 
-        // labelPublishMessage
-        // 
-        labelPublishMessage.AutoSize = true;
-        labelPublishMessage.Location = new Point(10, 63);
-        labelPublishMessage.Name = "labelPublishMessage";
-        labelPublishMessage.Size = new Size(35, 17);
-        labelPublishMessage.TabIndex = 5;
-        labelPublishMessage.Text = "消息:";
-        // 
-        // buttonPublish
-        // 
-        buttonPublish.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        buttonPublish.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        buttonPublish.Density = MaterialButton.MaterialButtonDensity.Default;
-        buttonPublish.Depth = 0;
-        buttonPublish.HighEmphasis = true;
-        buttonPublish.Icon = null;
-        buttonPublish.Location = new Point(736, 60);
-        buttonPublish.Margin = new Padding(4, 6, 4, 6);
-        buttonPublish.MouseState = MaterialSkin.MouseState.HOVER;
-        buttonPublish.Name = "buttonPublish";
-        buttonPublish.NoAccentTextColor = Color.Empty;
-        buttonPublish.Size = new Size(64, 36);
-        buttonPublish.TabIndex = 6;
-        buttonPublish.Text = "发送";
-        buttonPublish.Type = MaterialButton.MaterialButtonType.Contained;
-        buttonPublish.UseAccentColor = false;
-        buttonPublish.UseVisualStyleBackColor = true;
-        buttonPublish.Click += ButtonPublish_Click;
         // 
         // groupBoxLogs
         // 
@@ -465,7 +342,7 @@ partial class MainFrom
         groupBoxLogs.Dock = DockStyle.Fill;
         groupBoxLogs.Location = new Point(0, 60);
         groupBoxLogs.Name = "groupBoxLogs";
-        groupBoxLogs.Size = new Size(840, 400);
+        groupBoxLogs.Size = new Size(754, 420);
         groupBoxLogs.TabIndex = 1;
         groupBoxLogs.TabStop = false;
         groupBoxLogs.Text = "消息日志";
@@ -473,10 +350,11 @@ partial class MainFrom
         // richTextBoxLogs
         // 
         richTextBoxLogs.Dock = DockStyle.Fill;
+        richTextBoxLogs.Font = new Font("Microsoft YaHei UI", 12F);
         richTextBoxLogs.Location = new Point(3, 19);
         richTextBoxLogs.Name = "richTextBoxLogs";
         richTextBoxLogs.ReadOnly = true;
-        richTextBoxLogs.Size = new Size(834, 378);
+        richTextBoxLogs.Size = new Size(748, 398);
         richTextBoxLogs.TabIndex = 0;
         richTextBoxLogs.Text = "";
         // 
@@ -489,7 +367,7 @@ partial class MainFrom
         groupBoxFilter.Dock = DockStyle.Top;
         groupBoxFilter.Location = new Point(0, 0);
         groupBoxFilter.Name = "groupBoxFilter";
-        groupBoxFilter.Size = new Size(840, 60);
+        groupBoxFilter.Size = new Size(754, 60);
         groupBoxFilter.TabIndex = 0;
         groupBoxFilter.TabStop = false;
         groupBoxFilter.Text = "过滤设置";
@@ -515,20 +393,10 @@ partial class MainFrom
         // textBoxFilterRegex
         // 
         textBoxFilterRegex.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        textBoxFilterRegex.AnimateReadOnly = false;
-        textBoxFilterRegex.BorderStyle = BorderStyle.None;
-        textBoxFilterRegex.Depth = 0;
-        textBoxFilterRegex.Font = new Font("Roboto", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
-        textBoxFilterRegex.LeadingIcon = null;
-        textBoxFilterRegex.Location = new Point(350, 20);
-        textBoxFilterRegex.MaxLength = 32767;
-        textBoxFilterRegex.MouseState = MaterialSkin.MouseState.OUT;
-        textBoxFilterRegex.Multiline = false;
+        textBoxFilterRegex.Location = new Point(350, 25);
         textBoxFilterRegex.Name = "textBoxFilterRegex";
-        textBoxFilterRegex.Size = new Size(480, 50);
+        textBoxFilterRegex.Size = new Size(395, 23);
         textBoxFilterRegex.TabIndex = 2;
-        textBoxFilterRegex.Text = "";
-        textBoxFilterRegex.TrailingIcon = null;
         textBoxFilterRegex.TextChanged += TextBoxFilterRegex_TextChanged;
         // 
         // labelFilterRegex
@@ -540,12 +408,96 @@ partial class MainFrom
         labelFilterRegex.TabIndex = 3;
         labelFilterRegex.Text = "正则:";
         // 
+        // groupBoxPublish
+        // 
+        groupBoxPublish.Controls.Add(comboBoxPublishTopic);
+        groupBoxPublish.Controls.Add(comboBoxPublishType);
+        groupBoxPublish.Controls.Add(labelPublishType);
+        groupBoxPublish.Controls.Add(textBoxPublishMessage);
+        groupBoxPublish.Controls.Add(labelPublishMessage);
+        groupBoxPublish.Controls.Add(buttonPublish);
+        groupBoxPublish.Controls.Add(labelPublishTopic);
+        groupBoxPublish.Dock = DockStyle.Bottom;
+        groupBoxPublish.Location = new Point(0, 480);
+        groupBoxPublish.Name = "groupBoxPublish";
+        groupBoxPublish.Size = new Size(754, 150);
+        groupBoxPublish.TabIndex = 2;
+        groupBoxPublish.TabStop = false;
+        groupBoxPublish.Text = "发送消息";
+        // 
+        // comboBoxPublishTopic
+        // 
+        comboBoxPublishTopic.FormattingEnabled = true;
+        comboBoxPublishTopic.Location = new Point(70, 25);
+        comboBoxPublishTopic.Name = "comboBoxPublishTopic";
+        comboBoxPublishTopic.Size = new Size(300, 25);
+        comboBoxPublishTopic.TabIndex = 0;
+        // 
+        // comboBoxPublishType
+        // 
+        comboBoxPublishType.DropDownStyle = ComboBoxStyle.DropDownList;
+        comboBoxPublishType.FormattingEnabled = true;
+        comboBoxPublishType.Items.AddRange(new object[] { "纯文本", "JSON", "XML", "二进制", "十六进制" });
+        comboBoxPublishType.Location = new Point(440, 25);
+        comboBoxPublishType.Name = "comboBoxPublishType";
+        comboBoxPublishType.Size = new Size(120, 25);
+        comboBoxPublishType.TabIndex = 2;
+        // 
+        // labelPublishType
+        // 
+        labelPublishType.AutoSize = true;
+        labelPublishType.Location = new Point(380, 28);
+        labelPublishType.Name = "labelPublishType";
+        labelPublishType.Size = new Size(35, 17);
+        labelPublishType.TabIndex = 3;
+        labelPublishType.Text = "类型:";
+        // 
+        // textBoxPublishMessage
+        // 
+        textBoxPublishMessage.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxPublishMessage.Location = new Point(70, 60);
+        textBoxPublishMessage.Multiline = true;
+        textBoxPublishMessage.Name = "textBoxPublishMessage";
+        textBoxPublishMessage.ScrollBars = ScrollBars.Vertical;
+        textBoxPublishMessage.Size = new Size(571, 51);
+        textBoxPublishMessage.TabIndex = 4;
+        // 
+        // labelPublishMessage
+        // 
+        labelPublishMessage.AutoSize = true;
+        labelPublishMessage.Location = new Point(10, 63);
+        labelPublishMessage.Name = "labelPublishMessage";
+        labelPublishMessage.Size = new Size(35, 17);
+        labelPublishMessage.TabIndex = 5;
+        labelPublishMessage.Text = "消息:";
+        // 
+        // buttonPublish
+        // 
+        buttonPublish.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        buttonPublish.Location = new Point(674, 60);
+        buttonPublish.Name = "buttonPublish";
+        buttonPublish.Size = new Size(41, 26);
+        buttonPublish.TabIndex = 6;
+        buttonPublish.Text = "发送";
+        buttonPublish.UseVisualStyleBackColor = true;
+        buttonPublish.Click += ButtonPublish_Click;
+        // 
+        // labelPublishTopic
+        // 
+        labelPublishTopic.AutoSize = true;
+        labelPublishTopic.Location = new Point(10, 28);
+        labelPublishTopic.Name = "labelPublishTopic";
+        labelPublishTopic.Size = new Size(35, 17);
+        labelPublishTopic.TabIndex = 1;
+        labelPublishTopic.Text = "主题:";
+        // 
         // statusStrip1
         // 
+        statusStrip1.ImageScalingSize = new Size(24, 24);
         statusStrip1.Items.AddRange(new ToolStripItem[] { toolStripStatusLabelConnection, toolStripStatusLabelSubscriptions, toolStripStatusLabelIP });
-        statusStrip1.Location = new Point(3, 675);
+        statusStrip1.Location = new Point(2, 657);
         statusStrip1.Name = "statusStrip1";
-        statusStrip1.Size = new Size(1194, 22);
+        statusStrip1.Size = new Size(1071, 22);
         statusStrip1.TabIndex = 0;
         statusStrip1.Text = "statusStrip1";
         // 
@@ -558,7 +510,7 @@ partial class MainFrom
         // toolStripStatusLabelSubscriptions
         // 
         toolStripStatusLabelSubscriptions.Name = "toolStripStatusLabelSubscriptions";
-        toolStripStatusLabelSubscriptions.Size = new Size(985, 17);
+        toolStripStatusLabelSubscriptions.Size = new Size(862, 17);
         toolStripStatusLabelSubscriptions.Spring = true;
         toolStripStatusLabelSubscriptions.Text = "订阅数量: 0";
         // 
@@ -568,107 +520,19 @@ partial class MainFrom
         toolStripStatusLabelIP.Size = new Size(95, 17);
         toolStripStatusLabelIP.Text = "本机IP: 获取中...";
         // 
-        // panelTitleBar
-        // 
-        panelTitleBar.Controls.Add(buttonMinimize);
-        panelTitleBar.Controls.Add(buttonMaximize);
-        panelTitleBar.Controls.Add(buttonClose);
-        panelTitleBar.Controls.Add(labelTitle);
-        panelTitleBar.Dock = DockStyle.Top;
-        panelTitleBar.Location = new Point(3, 0);
-        panelTitleBar.Name = "panelTitleBar";
-        panelTitleBar.Size = new Size(1194, 40);
-        panelTitleBar.TabIndex = 0;
-        panelTitleBar.MouseDown += PanelTitleBar_MouseDown;
-        // 
-        // buttonMinimize
-        // 
-        buttonMinimize.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        buttonMinimize.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        buttonMinimize.Density = MaterialButton.MaterialButtonDensity.Default;
-        buttonMinimize.Depth = 0;
-        buttonMinimize.HighEmphasis = true;
-        buttonMinimize.Icon = null;
-        buttonMinimize.Location = new Point(974, 5);
-        buttonMinimize.Margin = new Padding(4, 6, 4, 6);
-        buttonMinimize.MouseState = MaterialSkin.MouseState.HOVER;
-        buttonMinimize.Name = "buttonMinimize";
-        buttonMinimize.NoAccentTextColor = Color.Empty;
-        buttonMinimize.Size = new Size(64, 36);
-        buttonMinimize.TabIndex = 3;
-        buttonMinimize.Text = "─";
-        buttonMinimize.Type = MaterialButton.MaterialButtonType.Contained;
-        buttonMinimize.UseAccentColor = false;
-        buttonMinimize.UseVisualStyleBackColor = true;
-        buttonMinimize.Click += ButtonMinimize_Click;
-        // 
-        // buttonMaximize
-        // 
-        buttonMaximize.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        buttonMaximize.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        buttonMaximize.Density = MaterialButton.MaterialButtonDensity.Default;
-        buttonMaximize.Depth = 0;
-        buttonMaximize.HighEmphasis = true;
-        buttonMaximize.Icon = null;
-        buttonMaximize.Location = new Point(1049, 5);
-        buttonMaximize.Margin = new Padding(4, 6, 4, 6);
-        buttonMaximize.MouseState = MaterialSkin.MouseState.HOVER;
-        buttonMaximize.Name = "buttonMaximize";
-        buttonMaximize.NoAccentTextColor = Color.Empty;
-        buttonMaximize.Size = new Size(64, 36);
-        buttonMaximize.TabIndex = 2;
-        buttonMaximize.Text = "□";
-        buttonMaximize.Type = MaterialButton.MaterialButtonType.Contained;
-        buttonMaximize.UseAccentColor = false;
-        buttonMaximize.UseVisualStyleBackColor = true;
-        buttonMaximize.Click += ButtonMaximize_Click;
-        // 
-        // buttonClose
-        // 
-        buttonClose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        buttonClose.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        buttonClose.Density = MaterialButton.MaterialButtonDensity.Default;
-        buttonClose.Depth = 0;
-        buttonClose.HighEmphasis = true;
-        buttonClose.Icon = null;
-        buttonClose.Location = new Point(1124, 5);
-        buttonClose.Margin = new Padding(4, 6, 4, 6);
-        buttonClose.MouseState = MaterialSkin.MouseState.HOVER;
-        buttonClose.Name = "buttonClose";
-        buttonClose.NoAccentTextColor = Color.Empty;
-        buttonClose.Size = new Size(64, 36);
-        buttonClose.TabIndex = 1;
-        buttonClose.Text = "✕";
-        buttonClose.Type = MaterialButton.MaterialButtonType.Contained;
-        buttonClose.UseAccentColor = false;
-        buttonClose.UseVisualStyleBackColor = true;
-        buttonClose.Click += ButtonClose_Click;
-        // 
-        // labelTitle
-        // 
-        labelTitle.AutoSize = true;
-        labelTitle.Font = new Font("Microsoft YaHei UI", 14F, FontStyle.Bold);
-        labelTitle.Location = new Point(10, 8);
-        labelTitle.Name = "labelTitle";
-        labelTitle.Size = new Size(148, 26);
-        labelTitle.TabIndex = 0;
-        labelTitle.Text = "MQTT测试工具";
-        labelTitle.MouseDown += PanelTitleBar_MouseDown;
-        // 
         // MainFrom
         // 
         AutoScaleDimensions = new SizeF(7F, 17F);
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(1200, 700);
+        ClientSize = new Size(1075, 681);
         Controls.Add(splitContainer1);
         Controls.Add(menuStrip1);
-        Controls.Add(panelTitleBar);
         Controls.Add(statusStrip1);
-        FormStyle = FormStyles.StatusAndActionBar_None;
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MainMenuStrip = menuStrip1;
-        MinimumSize = new Size(900, 600);
+        MinimumSize = new Size(906, 611);
         Name = "MainFrom";
-        Padding = new Padding(3, 0, 3, 3);
+        Padding = new Padding(2, 2, 2, 2);
         StartPosition = FormStartPosition.CenterScreen;
         Text = "MQTT测试工具";
         FormClosing += MainFrom_FormClosing;
@@ -680,19 +544,16 @@ partial class MainFrom
         splitContainer1.ResumeLayout(false);
         panelLeft.ResumeLayout(false);
         groupBoxSubscriptions.ResumeLayout(false);
-        groupBoxSubscriptions.PerformLayout();
         groupBoxConnection.ResumeLayout(false);
         groupBoxConnection.PerformLayout();
         panelRight.ResumeLayout(false);
-        groupBoxPublish.ResumeLayout(false);
-        groupBoxPublish.PerformLayout();
         groupBoxLogs.ResumeLayout(false);
         groupBoxFilter.ResumeLayout(false);
         groupBoxFilter.PerformLayout();
+        groupBoxPublish.ResumeLayout(false);
+        groupBoxPublish.PerformLayout();
         statusStrip1.ResumeLayout(false);
         statusStrip1.PerformLayout();
-        panelTitleBar.ResumeLayout(false);
-        panelTitleBar.PerformLayout();
         ResumeLayout(false);
         PerformLayout();
 
@@ -709,7 +570,7 @@ partial class MainFrom
     private SplitContainer splitContainer1;
     private Panel panelLeft;
     private GroupBox groupBoxConnection;
-    private MaterialSkin.Controls.MaterialButton buttonConnect;
+    private Button buttonConnect;
     private TextBox textBoxPassword;
     private Label labelPassword;
     private TextBox textBoxUsername;
@@ -719,13 +580,13 @@ partial class MainFrom
     private TextBox textBoxServer;
     private Label labelServer;
     private GroupBox groupBoxSubscriptions;
-    private MaterialSkin.Controls.MaterialButton buttonAddSubscription;
+    private Button buttonAddSubscription;
     private FlowLayoutPanel flowLayoutPanelSubscriptions;
     private Panel panelRight;
     private GroupBox groupBoxFilter;
     private ComboBox comboBoxFilterTopic;
     private Label labelFilterTopic;
-    private MaterialSkin.Controls.MaterialTextBox textBoxFilterRegex;
+    private TextBox textBoxFilterRegex;
     private Label labelFilterRegex;
     private GroupBox groupBoxLogs;
     private RichTextBox richTextBoxLogs;
@@ -734,18 +595,13 @@ partial class MainFrom
     private Label labelPublishTopic;
     private ComboBox comboBoxPublishType;
     private Label labelPublishType;
-    private MaterialSkin.Controls.MaterialMultiLineTextBox textBoxPublishMessage;
+    private TextBox textBoxPublishMessage;
     private Label labelPublishMessage;
-    private MaterialSkin.Controls.MaterialButton buttonPublish;
+    private Button buttonPublish;
     private StatusStrip statusStrip1;
     private ToolStripStatusLabel toolStripStatusLabelConnection;
     private ToolStripStatusLabel toolStripStatusLabelSubscriptions;
     private ToolStripStatusLabel toolStripStatusLabelIP;
-    private Panel panelTitleBar;
-    private MaterialSkin.Controls.MaterialButton buttonMinimize;
-    private MaterialSkin.Controls.MaterialButton buttonMaximize;
-    private MaterialSkin.Controls.MaterialButton buttonClose;
-    private Label labelTitle;
     private Panel panelServerUnderline;
     private Panel panelPasswordUnderline;
     private Panel panelUsernameUnderline;

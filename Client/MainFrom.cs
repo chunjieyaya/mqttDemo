@@ -8,12 +8,10 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using MaterialSkin;
-using MaterialSkin.Controls;
 
 namespace TestMqtt;
 
-public partial class MainFrom : MaterialForm
+public partial class MainFrom : Form
 {
     private IMqttClient? _mqttClient;
     private bool _isConnected;
@@ -36,18 +34,15 @@ public partial class MainFrom : MaterialForm
 
     public MainFrom()
     {
+        AutoScaleMode = AutoScaleMode.Dpi;
         InitializeComponent();
         
-        var materialSkinManager = MaterialSkinManager.Instance;
-        materialSkinManager.AddFormToManage(this);
-        materialSkinManager.Theme = MaterialSkinManager.Themes.LIGHT;
-        materialSkinManager.ColorScheme = new ColorScheme(
-            Primary.Blue600,
-            Primary.Blue700,
-            Primary.Blue500,
-            Accent.LightBlue200,
-            TextShade.WHITE
-        );
+        var iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.ico");
+        iconPath = Path.GetFullPath(iconPath);
+        if (File.Exists(iconPath))
+        {
+            this.Icon = new Icon(iconPath);
+        }
         
         _subscriptions = new List<SubscriptionItem>();
         _allMessages = new List<LogMessage>();
@@ -66,29 +61,54 @@ public partial class MainFrom : MaterialForm
         LoadLocalIP();
         UpdateSubscriptionCount();
 
-        Shown += MainFrom_Shown;
         AttachTextBoxEvents();
-        SetTextBoxWhiteBackground();
+        AttachRegexTextBoxEvents();
         LoadConfig();
     }
 
-    private void MainFrom_Shown(object? sender, EventArgs e)
+    private void AttachRegexTextBoxEvents()
     {
-        SetTextBoxWhiteBackground();
+        textBoxFilterRegex.KeyDown += TextBoxFilterRegex_KeyDown;
     }
 
-    private void SetTextBoxWhiteBackground()
+    private void TextBoxFilterRegex_KeyDown(object? sender, KeyEventArgs e)
     {
-        textBoxServer.BackColor = Color.White;
-        textBoxPort.BackColor = Color.White;
-        textBoxUsername.BackColor = Color.White;
-        textBoxPassword.BackColor = Color.White;
+        if (e.Control && e.KeyCode == Keys.V)
+        {
+            e.Handled = true;
+            if (Clipboard.ContainsText())
+            {
+                string text = Clipboard.GetText().Trim();
+                int selectionStart = textBoxFilterRegex.SelectionStart;
+                string newText = textBoxFilterRegex.Text.Remove(selectionStart, textBoxFilterRegex.SelectionLength)
+                    .Insert(selectionStart, text);
+                textBoxFilterRegex.Text = newText;
+                textBoxFilterRegex.SelectionStart = selectionStart + text.Length;
+            }
+        }
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+
+
+    protected override void WndProc(ref Message m)
     {
-        base.OnPaint(e);
-        SetTextBoxWhiteBackground();
+        const int WM_PASTE = 0x0302;
+        
+        if (m.Msg == WM_PASTE && ActiveControl == textBoxFilterRegex)
+        {
+            if (Clipboard.ContainsText())
+            {
+                string text = Clipboard.GetText().Trim();
+                int selectionStart = textBoxFilterRegex.SelectionStart;
+                string newText = textBoxFilterRegex.Text.Remove(selectionStart, textBoxFilterRegex.SelectionLength)
+                    .Insert(selectionStart, text);
+                textBoxFilterRegex.Text = newText;
+                textBoxFilterRegex.SelectionStart = selectionStart + text.Length;
+            }
+            return;
+        }
+        
+        base.WndProc(ref m);
     }
 
     private async void ButtonConnect_Click(object? sender, EventArgs e)
@@ -105,20 +125,6 @@ public partial class MainFrom : MaterialForm
 
     private void AttachTextBoxEvents()
     {
-        textBoxServer.TextChanged += (s, e) => textBoxServer.BackColor = Color.White;
-        textBoxPort.TextChanged += (s, e) => textBoxPort.BackColor = Color.White;
-        textBoxUsername.TextChanged += (s, e) => textBoxUsername.BackColor = Color.White;
-        textBoxPassword.TextChanged += (s, e) => textBoxPassword.BackColor = Color.White;
-        
-        textBoxServer.Enter += (s, e) => textBoxServer.BackColor = Color.White;
-        textBoxPort.Enter += (s, e) => textBoxPort.BackColor = Color.White;
-        textBoxUsername.Enter += (s, e) => textBoxUsername.BackColor = Color.White;
-        textBoxPassword.Enter += (s, e) => textBoxPassword.BackColor = Color.White;
-        
-        textBoxServer.Leave += (s, e) => textBoxServer.BackColor = Color.White;
-        textBoxPort.Leave += (s, e) => textBoxPort.BackColor = Color.White;
-        textBoxUsername.Leave += (s, e) => textBoxUsername.BackColor = Color.White;
-        textBoxPassword.Leave += (s, e) => textBoxPassword.BackColor = Color.White;
     }
 
     private async void ConnectToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -301,13 +307,11 @@ public partial class MainFrom : MaterialForm
         if (_isMaximized)
         {
             WindowState = FormWindowState.Normal;
-            buttonMaximize.Text = "□";
             _isMaximized = false;
         }
         else
         {
             WindowState = FormWindowState.Maximized;
-            buttonMaximize.Text = "◱";
             _isMaximized = true;
         }
     }

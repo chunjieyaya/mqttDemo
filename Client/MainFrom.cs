@@ -670,6 +670,17 @@ public partial class MainFrom : Form
         RefreshLogs();
     }
 
+    private void ButtonClearLogs_Click(object? sender, EventArgs e)
+    {
+        lock (_logLock)
+        {
+            // 清空显示的同时清空内存日志，避免修改过滤条件后旧日志再次被刷回界面。
+            _allMessages.Clear();
+        }
+
+        richTextBoxLogs.Clear();
+    }
+
     private void RefreshLogs()
     {
         richTextBoxLogs.Clear();

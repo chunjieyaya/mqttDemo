@@ -46,13 +46,9 @@ partial class MainFrom
         textBoxServer = new TextBox();
         labelServer = new Label();
         panelRight = new Panel();
+        splitContainerRight = new SplitContainer();
         groupBoxLogs = new GroupBox();
         richTextBoxLogs = new RichTextBox();
-        groupBoxFilter = new GroupBox();
-        comboBoxFilterTopic = new ComboBox();
-        labelFilterTopic = new Label();
-        textBoxFilterRegex = new TextBox();
-        labelFilterRegex = new Label();
         groupBoxPublish = new GroupBox();
         comboBoxPublishTopic = new ComboBox();
         comboBoxPublishType = new ComboBox();
@@ -61,6 +57,12 @@ partial class MainFrom
         labelPublishMessage = new Label();
         buttonPublish = new Button();
         labelPublishTopic = new Label();
+        groupBoxFilter = new GroupBox();
+        buttonClearLogs = new Button();
+        comboBoxFilterTopic = new ComboBox();
+        labelFilterTopic = new Label();
+        textBoxFilterRegex = new TextBox();
+        labelFilterRegex = new Label();
         statusStrip1 = new StatusStrip();
         toolStripStatusLabelConnection = new ToolStripStatusLabel();
         toolStripStatusLabelSubscriptions = new ToolStripStatusLabel();
@@ -74,9 +76,13 @@ partial class MainFrom
         groupBoxSubscriptions.SuspendLayout();
         groupBoxConnection.SuspendLayout();
         panelRight.SuspendLayout();
+        ((System.ComponentModel.ISupportInitialize)splitContainerRight).BeginInit();
+        splitContainerRight.Panel1.SuspendLayout();
+        splitContainerRight.Panel2.SuspendLayout();
+        splitContainerRight.SuspendLayout();
         groupBoxLogs.SuspendLayout();
-        groupBoxFilter.SuspendLayout();
         groupBoxPublish.SuspendLayout();
+        groupBoxFilter.SuspendLayout();
         statusStrip1.SuspendLayout();
         SuspendLayout();
         // 
@@ -327,22 +333,42 @@ partial class MainFrom
         // 
         // panelRight
         // 
-        panelRight.Controls.Add(groupBoxLogs);
+        panelRight.Controls.Add(splitContainerRight);
         panelRight.Controls.Add(groupBoxFilter);
-        panelRight.Controls.Add(groupBoxPublish);
         panelRight.Dock = DockStyle.Fill;
         panelRight.Location = new Point(0, 0);
         panelRight.Name = "panelRight";
         panelRight.Size = new Size(754, 630);
         panelRight.TabIndex = 0;
         // 
+        // splitContainerRight
+        // 
+        splitContainerRight.Dock = DockStyle.Fill;
+        splitContainerRight.Location = new Point(0, 60);
+        splitContainerRight.Name = "splitContainerRight";
+        splitContainerRight.Orientation = Orientation.Horizontal;
+        // 
+        // splitContainerRight.Panel1
+        // 
+        splitContainerRight.Panel1.Controls.Add(groupBoxLogs);
+        splitContainerRight.Panel1MinSize = 150;
+        // 
+        // splitContainerRight.Panel2
+        // 
+        splitContainerRight.Panel2.Controls.Add(groupBoxPublish);
+        splitContainerRight.Panel2MinSize = 120;
+        splitContainerRight.Size = new Size(754, 570);
+        splitContainerRight.SplitterDistance = 414;
+        splitContainerRight.SplitterWidth = 6;
+        splitContainerRight.TabIndex = 1;
+        // 
         // groupBoxLogs
         // 
         groupBoxLogs.Controls.Add(richTextBoxLogs);
         groupBoxLogs.Dock = DockStyle.Fill;
-        groupBoxLogs.Location = new Point(0, 60);
+        groupBoxLogs.Location = new Point(0, 0);
         groupBoxLogs.Name = "groupBoxLogs";
-        groupBoxLogs.Size = new Size(754, 420);
+        groupBoxLogs.Size = new Size(754, 414);
         groupBoxLogs.TabIndex = 1;
         groupBoxLogs.TabStop = false;
         groupBoxLogs.Text = "消息日志";
@@ -354,59 +380,9 @@ partial class MainFrom
         richTextBoxLogs.Location = new Point(3, 19);
         richTextBoxLogs.Name = "richTextBoxLogs";
         richTextBoxLogs.ReadOnly = true;
-        richTextBoxLogs.Size = new Size(748, 398);
+        richTextBoxLogs.Size = new Size(748, 392);
         richTextBoxLogs.TabIndex = 0;
         richTextBoxLogs.Text = "";
-        // 
-        // groupBoxFilter
-        // 
-        groupBoxFilter.Controls.Add(comboBoxFilterTopic);
-        groupBoxFilter.Controls.Add(labelFilterTopic);
-        groupBoxFilter.Controls.Add(textBoxFilterRegex);
-        groupBoxFilter.Controls.Add(labelFilterRegex);
-        groupBoxFilter.Dock = DockStyle.Top;
-        groupBoxFilter.Location = new Point(0, 0);
-        groupBoxFilter.Name = "groupBoxFilter";
-        groupBoxFilter.Size = new Size(754, 60);
-        groupBoxFilter.TabIndex = 0;
-        groupBoxFilter.TabStop = false;
-        groupBoxFilter.Text = "过滤设置";
-        // 
-        // comboBoxFilterTopic
-        // 
-        comboBoxFilterTopic.DropDownStyle = ComboBoxStyle.DropDownList;
-        comboBoxFilterTopic.FormattingEnabled = true;
-        comboBoxFilterTopic.Location = new Point(70, 25);
-        comboBoxFilterTopic.Name = "comboBoxFilterTopic";
-        comboBoxFilterTopic.Size = new Size(200, 25);
-        comboBoxFilterTopic.TabIndex = 0;
-        // 
-        // labelFilterTopic
-        // 
-        labelFilterTopic.AutoSize = true;
-        labelFilterTopic.Location = new Point(10, 28);
-        labelFilterTopic.Name = "labelFilterTopic";
-        labelFilterTopic.Size = new Size(35, 17);
-        labelFilterTopic.TabIndex = 1;
-        labelFilterTopic.Text = "主题:";
-        // 
-        // textBoxFilterRegex
-        // 
-        textBoxFilterRegex.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        textBoxFilterRegex.Location = new Point(350, 25);
-        textBoxFilterRegex.Name = "textBoxFilterRegex";
-        textBoxFilterRegex.Size = new Size(395, 23);
-        textBoxFilterRegex.TabIndex = 2;
-        textBoxFilterRegex.TextChanged += TextBoxFilterRegex_TextChanged;
-        // 
-        // labelFilterRegex
-        // 
-        labelFilterRegex.AutoSize = true;
-        labelFilterRegex.Location = new Point(280, 28);
-        labelFilterRegex.Name = "labelFilterRegex";
-        labelFilterRegex.Size = new Size(35, 17);
-        labelFilterRegex.TabIndex = 3;
-        labelFilterRegex.Text = "正则:";
         // 
         // groupBoxPublish
         // 
@@ -417,8 +393,8 @@ partial class MainFrom
         groupBoxPublish.Controls.Add(labelPublishMessage);
         groupBoxPublish.Controls.Add(buttonPublish);
         groupBoxPublish.Controls.Add(labelPublishTopic);
-        groupBoxPublish.Dock = DockStyle.Bottom;
-        groupBoxPublish.Location = new Point(0, 480);
+        groupBoxPublish.Dock = DockStyle.Fill;
+        groupBoxPublish.Location = new Point(0, 0);
         groupBoxPublish.Name = "groupBoxPublish";
         groupBoxPublish.Size = new Size(754, 150);
         groupBoxPublish.TabIndex = 2;
@@ -454,12 +430,12 @@ partial class MainFrom
         // 
         // textBoxPublishMessage
         // 
-        textBoxPublishMessage.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxPublishMessage.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         textBoxPublishMessage.Location = new Point(70, 60);
         textBoxPublishMessage.Multiline = true;
         textBoxPublishMessage.Name = "textBoxPublishMessage";
         textBoxPublishMessage.ScrollBars = ScrollBars.Vertical;
-        textBoxPublishMessage.Size = new Size(571, 51);
+        textBoxPublishMessage.Size = new Size(572, 84);
         textBoxPublishMessage.TabIndex = 4;
         // 
         // labelPublishMessage
@@ -490,6 +466,68 @@ partial class MainFrom
         labelPublishTopic.Size = new Size(35, 17);
         labelPublishTopic.TabIndex = 1;
         labelPublishTopic.Text = "主题:";
+        // 
+        // groupBoxFilter
+        // 
+        groupBoxFilter.Controls.Add(buttonClearLogs);
+        groupBoxFilter.Controls.Add(comboBoxFilterTopic);
+        groupBoxFilter.Controls.Add(labelFilterTopic);
+        groupBoxFilter.Controls.Add(textBoxFilterRegex);
+        groupBoxFilter.Controls.Add(labelFilterRegex);
+        groupBoxFilter.Dock = DockStyle.Top;
+        groupBoxFilter.Location = new Point(0, 0);
+        groupBoxFilter.Name = "groupBoxFilter";
+        groupBoxFilter.Size = new Size(754, 60);
+        groupBoxFilter.TabIndex = 0;
+        groupBoxFilter.TabStop = false;
+        groupBoxFilter.Text = "过滤设置";
+        // 
+        // buttonClearLogs
+        // 
+        buttonClearLogs.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        buttonClearLogs.Location = new Point(664, 24);
+        buttonClearLogs.Name = "buttonClearLogs";
+        buttonClearLogs.Size = new Size(75, 25);
+        buttonClearLogs.TabIndex = 4;
+        buttonClearLogs.Text = "清空日志";
+        buttonClearLogs.UseVisualStyleBackColor = true;
+        buttonClearLogs.Click += ButtonClearLogs_Click;
+        // 
+        // comboBoxFilterTopic
+        // 
+        comboBoxFilterTopic.DropDownStyle = ComboBoxStyle.DropDownList;
+        comboBoxFilterTopic.FormattingEnabled = true;
+        comboBoxFilterTopic.Location = new Point(70, 25);
+        comboBoxFilterTopic.Name = "comboBoxFilterTopic";
+        comboBoxFilterTopic.Size = new Size(200, 25);
+        comboBoxFilterTopic.TabIndex = 0;
+        // 
+        // labelFilterTopic
+        // 
+        labelFilterTopic.AutoSize = true;
+        labelFilterTopic.Location = new Point(10, 28);
+        labelFilterTopic.Name = "labelFilterTopic";
+        labelFilterTopic.Size = new Size(35, 17);
+        labelFilterTopic.TabIndex = 1;
+        labelFilterTopic.Text = "主题:";
+        // 
+        // textBoxFilterRegex
+        // 
+        textBoxFilterRegex.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxFilterRegex.Location = new Point(350, 25);
+        textBoxFilterRegex.Name = "textBoxFilterRegex";
+        textBoxFilterRegex.Size = new Size(306, 23);
+        textBoxFilterRegex.TabIndex = 2;
+        textBoxFilterRegex.TextChanged += TextBoxFilterRegex_TextChanged;
+        // 
+        // labelFilterRegex
+        // 
+        labelFilterRegex.AutoSize = true;
+        labelFilterRegex.Location = new Point(280, 28);
+        labelFilterRegex.Name = "labelFilterRegex";
+        labelFilterRegex.Size = new Size(35, 17);
+        labelFilterRegex.TabIndex = 3;
+        labelFilterRegex.Text = "正则:";
         // 
         // statusStrip1
         // 
@@ -532,7 +570,7 @@ partial class MainFrom
         MainMenuStrip = menuStrip1;
         MinimumSize = new Size(906, 611);
         Name = "MainFrom";
-        Padding = new Padding(2, 2, 2, 2);
+        Padding = new Padding(2);
         StartPosition = FormStartPosition.CenterScreen;
         Text = "MQTT测试工具";
         FormClosing += MainFrom_FormClosing;
@@ -547,11 +585,15 @@ partial class MainFrom
         groupBoxConnection.ResumeLayout(false);
         groupBoxConnection.PerformLayout();
         panelRight.ResumeLayout(false);
+        splitContainerRight.Panel1.ResumeLayout(false);
+        splitContainerRight.Panel2.ResumeLayout(false);
+        ((System.ComponentModel.ISupportInitialize)splitContainerRight).EndInit();
+        splitContainerRight.ResumeLayout(false);
         groupBoxLogs.ResumeLayout(false);
-        groupBoxFilter.ResumeLayout(false);
-        groupBoxFilter.PerformLayout();
         groupBoxPublish.ResumeLayout(false);
         groupBoxPublish.PerformLayout();
+        groupBoxFilter.ResumeLayout(false);
+        groupBoxFilter.PerformLayout();
         statusStrip1.ResumeLayout(false);
         statusStrip1.PerformLayout();
         ResumeLayout(false);
@@ -583,7 +625,9 @@ partial class MainFrom
     private Button buttonAddSubscription;
     private FlowLayoutPanel flowLayoutPanelSubscriptions;
     private Panel panelRight;
+    private SplitContainer splitContainerRight;
     private GroupBox groupBoxFilter;
+    private Button buttonClearLogs;
     private ComboBox comboBoxFilterTopic;
     private Label labelFilterTopic;
     private TextBox textBoxFilterRegex;

@@ -1,0 +1,436 @@
+const { app, BrowserWindow, ipcMain } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const fsPromises = require("fs/promises");
+const os = require("os");
+const mqtt = require("mqtt");
+
+const DEFAULT_CONFIG = {
+  server: "localhost",
+  port: 1883,
+  username: "",
+  password: "",
+  subscriptions: [],
+};
+
+class MqttService {
+  constructor() {
+    this.client = null;
+    this.isConnected = false;
+    this.config = { ...DEFAULT_CONFIG };
+    this.mainWindow = null;
+    this.isManualDisconnect = false;
+  }
+
+  setMainWindow(mainWindow) {
+    this.mainWindow = mainWindow;
+  }
+
+  async loadConfig() {
+    try {
+      const content = await fsPromises.readFile(this.getConfigPath(), "utf8");
+      const parsed = JSON.parse(content);
+      this.config = {
+        ...DEFAULT_CONFIG,
+        ...parsed,
+        subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+      };
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        this.pushSystemLog(`加载配置失败: ${error.message}`);
+      }
+      this.config = { ...DEFAULT_CONFIG };
+    }
+  }
+
+  async saveConfig() {
+    const payload = JSON.stringify(this.config, null, 2);
+    await fsPromises.writeFile(this.getConfigPath(), payload, "utf8");
+  }
+
+  async updateConfig(partialConfig) {
+    this.config = {
+      ...this.config,
+      ...partialConfig,
+      port: Number(partialConfig.port ?? this.config.port) || 1883,
+      subscriptions: Array.isArray(partialConfig.subscriptions)
+        ? [...new Set(partialConfig.subscriptions.filter(Boolean))]
+        : this.config.subscriptions,
+    };
+    await this.saveConfig();
+    this.emitState();
+    return this.getState();
+  }
+
+  getConfigPath() {
+    return path.join(__dirname, "..", "mqttconfig.json");
+  }
+
+  getState() {
+    return {
+      config: {
+        ...this.config,
+        subscriptions: [...this.config.subscriptions],
+      },
+      isConnected: this.isConnected,
+      localIp: getLocalIPv4(),
+      configPath: this.getConfigPath(),
+    };
+  }
+
+  emitState() {
+    this.sendToRenderer("mqtt:state", this.getState());
+  }
+
+  sendToRenderer(channel, payload) {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) {
+      return;
+    }
+    this.mainWindow.webContents.send(channel, payload);
+  }
+
+  pushSystemLog(message) {
+    this.pushLog({
+      topic: "系统",
+      message,
+      isSent: false,
+    });
+  }
+
+  pushLog({ topic, message, isSent }) {
+    this.sendToRenderer("mqtt:log", {
+      time: new Date().toISOString(),
+      topic,
+      message,
+      isSent,
+    });
+  }
+
+  async connect(connectionConfig) {
+    if (this.isConnected) {
+      await this.disconnect();
+    }
+
+    const nextConfig = {
+      ...this.config,
+      ...connectionConfig,
+      port: Number(connectionConfig.port) || 1883,
+    };
+
+    if (!nextConfig.server || !String(nextConfig.server).trim()) {
+      throw new Error("请输入服务器地址");
+    }
+
+    this.config = {
+      ...nextConfig,
+      subscriptions: [...new Set((nextConfig.subscriptions || this.config.subscriptions).filter(Boolean))],
+    };
+    await this.saveConfig();
+
+    const clientId = `TestMqtt_${Date.now()}`;
+    const options = {
+      host: this.config.server,
+      port: this.config.port,
+      protocol: "mqtt",
+      clientId,
+      username: this.config.username || undefined,
+      password: this.config.password || undefined,
+      reconnectPeriod: 0,
+      connectTimeout: 5000,
+      clean: true,
+    };
+
+    this.pushSystemLog(`正在连接到 ${this.config.server}:${this.config.port}...`);
+
+    await new Promise((resolve, reject) => {
+      let connecting = true;
+      const client = mqtt.connect(options);
+      this.client = client;
+      this.isManualDisconnect = false;
+
+      const handleError = (error) => {
+        if (!connecting) {
+          this.pushSystemLog(`连接异常: ${error.message}`);
+          return;
+        }
+
+        connecting = false;
+        try {
+          client.end(true);
+        } catch {
+          // 这里不再抛异常，避免二次报错覆盖原始错误。
+        }
+        this.client = null;
+        this.isConnected = false;
+        this.emitState();
+        reject(error);
+      };
+
+      client.once("connect", async () => {
+        connecting = false;
+        this.isConnected = true;
+        this.pushSystemLog("已连接到 MQTT 服务器");
+        this.emitState();
+
+        try {
+          await this.subscribeAll();
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      });
+
+      // 这里必须持续监听 error。只监听一次的话，后续 error 事件会因为无人处理导致 Electron 进程崩溃。
+      client.on("error", handleError);
+
+      client.on("close", () => {
+        const wasConnected = this.isConnected;
+        this.isConnected = false;
+        this.emitState();
+        if (wasConnected && !this.isManualDisconnect) {
+          this.pushSystemLog("与 MQTT 服务器断开连接");
+        }
+        this.isManualDisconnect = false;
+      });
+
+      client.on("message", (topic, payload) => {
+        // MQTT.js 会统一给出 Buffer，这里按 UTF-8 展示，便于和原 WinForms 行为保持一致。
+        this.pushLog({
+          topic,
+          message: payload.toString("utf8"),
+          isSent: false,
+        });
+      });
+    });
+
+    return this.getState();
+  }
+
+  async disconnect() {
+    if (!this.client) {
+      this.isConnected = false;
+      this.emitState();
+      return this.getState();
+    }
+
+    const currentClient = this.client;
+    this.client = null;
+    this.isManualDisconnect = true;
+    this.isConnected = false;
+    this.emitState();
+
+    await new Promise((resolve) => {
+      currentClient.end(false, {}, () => resolve());
+    });
+
+    this.pushSystemLog("已主动断开连接");
+    return this.getState();
+  }
+
+  async subscribeAll() {
+    const tasks = this.config.subscriptions.map((topic) => this.subscribeTopic(topic, false));
+    await Promise.all(tasks);
+  }
+
+  async addSubscription(topic) {
+    const normalizedTopic = String(topic || "").trim();
+    if (!normalizedTopic) {
+      throw new Error("订阅主题不能为空");
+    }
+
+    if (!this.config.subscriptions.includes(normalizedTopic)) {
+      this.config.subscriptions = [...this.config.subscriptions, normalizedTopic];
+      await this.saveConfig();
+    }
+
+    if (this.isConnected) {
+      await this.subscribeTopic(normalizedTopic, true);
+    }
+
+    this.emitState();
+    return this.getState();
+  }
+
+  async removeSubscription(topic) {
+    const normalizedTopic = String(topic || "").trim();
+    if (!normalizedTopic) {
+      return this.getState();
+    }
+
+    this.config.subscriptions = this.config.subscriptions.filter((item) => item !== normalizedTopic);
+    await this.saveConfig();
+
+    if (this.isConnected && this.client) {
+      await new Promise((resolve, reject) => {
+        this.client.unsubscribe(normalizedTopic, (error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          this.pushSystemLog(`已取消订阅主题: ${normalizedTopic}`);
+          resolve();
+        });
+      });
+    }
+
+    this.emitState();
+    return this.getState();
+  }
+
+  async subscribeTopic(topic, emitLog) {
+    if (!this.client || !this.isConnected) {
+      return;
+    }
+
+    await new Promise((resolve, reject) => {
+      this.client.subscribe(topic, { qos: 1 }, (error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        if (emitLog) {
+          this.pushSystemLog(`已订阅主题: ${topic}`);
+        }
+        resolve();
+      });
+    });
+  }
+
+  async publish(payload) {
+    if (!this.client || !this.isConnected) {
+      throw new Error("请先连接到 MQTT 服务器");
+    }
+
+    const topic = String(payload.topic || "").trim();
+    if (!topic) {
+      throw new Error("请输入主题");
+    }
+
+    const messageType = Number(payload.messageType) || 0;
+    const content = String(payload.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+
+    await new Promise((resolve, reject) => {
+      this.client.publish(topic, buffer, { qos: 1 }, (error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+
+    this.pushLog({
+      topic,
+      message: content,
+      isSent: true,
+    });
+  }
+}
+
+function convertToPayload(content, messageType) {
+  if (messageType === 3) {
+    const normalized = content.replace(/\s+/g, "");
+    if (!normalized || normalized.length % 4 !== 0 || !/^[A-Za-z0-9+/]+=*$/.test(normalized)) {
+      throw new Error("Base64 数据格式错误，请输入有效的 Base64 字符串");
+    }
+    return Buffer.from(normalized, "base64");
+  }
+
+  if (messageType === 4) {
+    const sanitized = content.replace(/\s|-/g, "").replace(/0x/gi, "");
+    if (!sanitized || sanitized.length % 2 !== 0) {
+      throw new Error("十六进制字符串长度必须是偶数");
+    }
+    return Buffer.from(sanitized, "hex");
+  }
+
+  return Buffer.from(content, "utf8");
+}
+
+function getLocalIPv4() {
+  const interfaces = os.networkInterfaces();
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries || []) {
+      if (entry.family === "IPv4" && !entry.internal) {
+        return entry.address;
+      }
+    }
+  }
+  return "未找到";
+}
+
+const mqttService = new MqttService();
+
+function createMainWindow() {
+  const mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    minWidth: 1180,
+    minHeight: 760,
+    backgroundColor: "#f4efe7",
+    icon: path.join(__dirname, "..", "app.ico"),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  mqttService.setMainWindow(mainWindow);
+  mainWindow.setMenuBarVisibility(false);
+  
+  const htmlPath = path.resolve(__dirname, "..", "src", "index.html");
+  
+  mainWindow.loadFile(htmlPath).catch(error => {
+    console.error("Failed to load HTML:", error);
+  });
+}
+
+function registerIpcHandlers() {
+  ipcMain.handle("app:get-initial-state", async () => {
+    return mqttService.getState();
+  });
+
+  ipcMain.handle("config:update", async (_event, partialConfig) => {
+    return mqttService.updateConfig(partialConfig);
+  });
+
+  ipcMain.handle("mqtt:connect", async (_event, config) => {
+    return mqttService.connect(config);
+  });
+
+  ipcMain.handle("mqtt:disconnect", async () => {
+    return mqttService.disconnect();
+  });
+
+  ipcMain.handle("mqtt:add-subscription", async (_event, topic) => {
+    return mqttService.addSubscription(topic);
+  });
+
+  ipcMain.handle("mqtt:remove-subscription", async (_event, topic) => {
+    return mqttService.removeSubscription(topic);
+  });
+
+  ipcMain.handle("mqtt:publish", async (_event, payload) => {
+    return mqttService.publish(payload);
+  });
+}
+
+app.whenReady().then(async () => {
+  await mqttService.loadConfig();
+  registerIpcHandlers();
+  createMainWindow();
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createMainWindow();
+    }
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});

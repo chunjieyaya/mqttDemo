@@ -1,0 +1,377 @@
+const state = {
+  isConnected: false,
+  localIp: "未找到",
+  configPath: "",
+  subscriptions: [],
+  logs: [],
+  filterTopic: "全部",
+  filterRegex: "",
+};
+
+const elements = {
+  connectionBadge: document.querySelector("#connection-badge"),
+  connectButton: document.querySelector("#connect-button"),
+  configPath: document.querySelector("#config-path"),
+  localIpInput: document.querySelector("#local-ip-input"),
+  serverInput: document.querySelector("#server-input"),
+  portInput: document.querySelector("#port-input"),
+  usernameInput: document.querySelector("#username-input"),
+  passwordInput: document.querySelector("#password-input"),
+  subscriptionInput: document.querySelector("#subscription-input"),
+  addSubscriptionButton: document.querySelector("#add-subscription-button"),
+  subscriptionList: document.querySelector("#subscription-list"),
+  subscriptionCount: document.querySelector("#subscription-count"),
+  heroStatusText: document.querySelector("#hero-status-text"),
+  heroSubscriptionText: document.querySelector("#hero-subscription-text"),
+  filterTopicSelect: document.querySelector("#filter-topic-select"),
+  filterRegexInput: document.querySelector("#filter-regex-input"),
+  filterHint: document.querySelector("#filter-hint"),
+  logList: document.querySelector("#log-list"),
+  logCount: document.querySelector("#log-count"),
+  autoScrollCheckbox: document.querySelector("#auto-scroll-checkbox"),
+  clearLogsButton: document.querySelector("#clear-logs-button"),
+  publishTopicInput: document.querySelector("#publish-topic-input"),
+  publishTypeSelect: document.querySelector("#publish-type-select"),
+  publishMessageInput: document.querySelector("#publish-message-input"),
+  publishButton: document.querySelector("#publish-button"),
+  toast: document.querySelector("#toast"),
+  subscriptionOptions: document.querySelector("#subscription-options"),
+};
+
+let toastTimer = null;
+let configSyncTimer = null;
+
+function bindEvents() {
+  elements.connectButton.addEventListener("click", handleConnectToggle);
+  elements.addSubscriptionButton.addEventListener("click", handleAddSubscription);
+  elements.subscriptionInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      handleAddSubscription();
+    }
+  });
+
+  elements.filterTopicSelect.addEventListener("change", () => {
+    state.filterTopic = elements.filterTopicSelect.value;
+    renderLogs();
+  });
+
+  elements.filterRegexInput.addEventListener("input", () => {
+    state.filterRegex = elements.filterRegexInput.value.trim();
+    renderLogs();
+  });
+
+  elements.clearLogsButton.addEventListener("click", () => {
+    state.logs = [];
+    renderLogs();
+    showToast("日志已清空");
+  });
+
+  elements.publishButton.addEventListener("click", handlePublish);
+
+  [
+    elements.serverInput,
+    elements.portInput,
+    elements.usernameInput,
+    elements.passwordInput,
+  ].forEach((input) => {
+    input.addEventListener("input", scheduleConfigSync);
+  });
+}
+
+async function bootstrap() {
+  bindEvents();
+
+  window.mqttApi.onStateChange((payload) => {
+    applyState(payload);
+    renderAll();
+  });
+
+  window.mqttApi.onLog((payload) => {
+    state.logs.push(payload);
+    renderLogs();
+  });
+
+  const initialState = await window.mqttApi.getInitialState();
+  applyState(initialState);
+  renderAll();
+}
+
+function applyState(nextState) {
+  state.isConnected = Boolean(nextState.isConnected);
+  state.localIp = nextState.localIp || "未找到";
+  state.configPath = nextState.configPath || "";
+  state.subscriptions = [...(nextState.config?.subscriptions || [])];
+
+  elements.serverInput.value = nextState.config?.server || "";
+  elements.portInput.value = String(nextState.config?.port || 1883);
+  elements.usernameInput.value = nextState.config?.username || "";
+  elements.passwordInput.value = nextState.config?.password || "";
+}
+
+function renderAll() {
+  renderConnectionState();
+  renderSubscriptions();
+  renderFilterTopics();
+  renderPublishTopics();
+  renderLogs();
+}
+
+function renderConnectionState() {
+  elements.localIpInput.value = state.localIp;
+  elements.configPath.textContent = state.configPath ? `配置文件：${state.configPath}` : "";
+  elements.connectButton.textContent = state.isConnected ? "断开连接" : "连接";
+  elements.heroStatusText.textContent = state.isConnected ? "已连接" : "未连接";
+  elements.heroSubscriptionText.textContent = String(state.subscriptions.length);
+
+  elements.connectionBadge.textContent = state.isConnected ? "已连接" : "未连接";
+  elements.connectionBadge.classList.toggle("connected", state.isConnected);
+  elements.connectionBadge.classList.toggle("disconnected", !state.isConnected);
+}
+
+function renderSubscriptions() {
+  elements.subscriptionCount.textContent = String(state.subscriptions.length);
+
+  if (state.subscriptions.length === 0) {
+    elements.subscriptionList.innerHTML = '<div class="log-empty">暂时没有订阅主题</div>';
+    return;
+  }
+
+  elements.subscriptionList.innerHTML = state.subscriptions
+    .map(
+      (topic) => `
+        <div class="subscription-item">
+          <strong title="${escapeHtml(topic)}">${escapeHtml(topic)}</strong>
+          <button type="button" data-topic="${escapeHtml(topic)}">删除</button>
+        </div>
+      `
+    )
+    .join("");
+
+  elements.subscriptionList.querySelectorAll("button[data-topic]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await window.mqttApi.removeSubscription(button.dataset.topic);
+        showToast("订阅已删除");
+      } catch (error) {
+        showToast(error.message || "删除订阅失败", true);
+      }
+    });
+  });
+}
+
+function renderFilterTopics() {
+  const topics = ["全部", ...state.subscriptions];
+  const currentValue = topics.includes(state.filterTopic) ? state.filterTopic : "全部";
+  state.filterTopic = currentValue;
+
+  elements.filterTopicSelect.innerHTML = topics
+    .map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`)
+    .join("");
+  elements.filterTopicSelect.value = currentValue;
+}
+
+function renderPublishTopics() {
+  const options = state.subscriptions
+    .map((topic) => `<option value="${escapeHtml(topic)}"></option>`)
+    .join("");
+
+  elements.subscriptionOptions.innerHTML = options;
+
+  if (!elements.publishTopicInput.value && state.subscriptions[0]) {
+    elements.publishTopicInput.value = state.subscriptions[0];
+  }
+}
+
+function renderLogs() {
+  const filteredLogs = getFilteredLogs();
+  elements.logCount.textContent = String(filteredLogs.length);
+
+  if (!filteredLogs.length) {
+    elements.logList.innerHTML = '<div class="log-empty">暂无匹配日志</div>';
+    return;
+  }
+
+  elements.logList.innerHTML = filteredLogs
+    .map((item) => {
+      const timeText = new Date(item.time).toLocaleTimeString("zh-CN", {
+        hour12: false,
+      });
+      const topicColor = getTopicColor(item.topic);
+      const itemClass = item.topic === "系统" ? "log-item system" : item.isSent ? "log-item sent" : "log-item";
+      const direction = item.isSent ? "发送" : "接收";
+
+      return `
+        <article class="${itemClass}" style="--topic-color:${topicColor}">
+          <div class="log-meta">
+            <span>[${timeText}] [${direction}] [${escapeHtml(item.topic)}]</span>
+            <span>${escapeHtml(topicColor.toUpperCase())}</span>
+          </div>
+          <p class="log-message">${escapeHtml(item.message)}</p>
+        </article>
+      `;
+    })
+    .join("");
+
+  // 自动滚动到底部
+  if (elements.autoScrollCheckbox.checked && filteredLogs.length > 0) {
+    elements.logList.scrollTop = elements.logList.scrollHeight;
+  }
+}
+
+function getFilteredLogs() {
+  const patterns = state.filterRegex
+    .split("|")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const validPatterns = [];
+  let hasInvalidPattern = false;
+
+  patterns.forEach((pattern) => {
+    try {
+      validPatterns.push(new RegExp(pattern));
+    } catch {
+      hasInvalidPattern = true;
+    }
+  });
+
+  if (!patterns.length) {
+    elements.filterHint.textContent = "留空时显示全部消息。";
+  } else {
+    elements.filterHint.textContent = hasInvalidPattern
+      ? "正则里存在无效表达式，已自动忽略。"
+      : `当前启用 ${validPatterns.length} 条正则过滤。`;
+  }
+
+  return state.logs.filter((item) => {
+    if (state.filterTopic !== "全部" && item.topic !== state.filterTopic) {
+      return false;
+    }
+
+    if (!validPatterns.length) {
+      return true;
+    }
+
+    return validPatterns.some((regex) => regex.test(item.message) || regex.test(item.topic));
+  });
+}
+
+async function handleConnectToggle() {
+  try {
+    elements.connectButton.disabled = true;
+
+    if (state.isConnected) {
+      await window.mqttApi.disconnect();
+      showToast("连接已断开");
+      return;
+    }
+
+    await window.mqttApi.connect(getConnectionPayload());
+    showToast("连接成功");
+  } catch (error) {
+    showToast(error.message || "连接操作失败", true);
+  } finally {
+    elements.connectButton.disabled = false;
+  }
+}
+
+async function handleAddSubscription() {
+  const topic = elements.subscriptionInput.value.trim();
+  if (!topic) {
+    showToast("请输入订阅主题", true);
+    return;
+  }
+
+  try {
+    elements.addSubscriptionButton.disabled = true;
+    await window.mqttApi.addSubscription(topic);
+    elements.subscriptionInput.value = "";
+    showToast("订阅已添加");
+  } catch (error) {
+    showToast(error.message || "添加订阅失败", true);
+  } finally {
+    elements.addSubscriptionButton.disabled = false;
+  }
+}
+
+async function handlePublish() {
+  try {
+    elements.publishButton.disabled = true;
+    await window.mqttApi.publish({
+      topic: elements.publishTopicInput.value.trim(),
+      messageType: Number(elements.publishTypeSelect.value),
+      message: elements.publishMessageInput.value,
+    });
+    showToast("消息已发送");
+  } catch (error) {
+    showToast(error.message || "发送失败", true);
+  } finally {
+    elements.publishButton.disabled = false;
+  }
+}
+
+function getConnectionPayload() {
+  return {
+    server: elements.serverInput.value.trim(),
+    port: Number(elements.portInput.value) || 1883,
+    username: elements.usernameInput.value.trim(),
+    password: elements.passwordInput.value,
+    subscriptions: [...state.subscriptions],
+  };
+}
+
+function scheduleConfigSync() {
+  clearTimeout(configSyncTimer);
+  configSyncTimer = setTimeout(async () => {
+    try {
+      await window.mqttApi.updateConfig(getConnectionPayload());
+    } catch (error) {
+      showToast(error.message || "保存配置失败", true);
+    }
+  }, 300);
+}
+
+function getTopicColor(topic) {
+  const palette = [
+    "#b14623",
+    "#0f766e",
+    "#2563eb",
+    "#7c3aed",
+    "#0f766e",
+    "#c2410c",
+    "#9f1239",
+    "#15803d",
+    "#1d4ed8",
+    "#7c2d12",
+  ];
+
+  let hash = 0;
+  for (let index = 0; index < topic.length; index += 1) {
+    hash = topic.charCodeAt(index) + ((hash << 5) - hash);
+  }
+
+  return palette[Math.abs(hash) % palette.length];
+}
+
+function showToast(message, isError = false) {
+  clearTimeout(toastTimer);
+  elements.toast.textContent = message;
+  elements.toast.style.background = isError ? "rgba(157, 43, 43, 0.92)" : "rgba(30, 22, 15, 0.88)";
+  elements.toast.classList.add("show");
+  toastTimer = setTimeout(() => {
+    elements.toast.classList.remove("show");
+  }, 2200);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+bootstrap().catch((error) => {
+  showToast(error.message || "应用初始化失败", true);
+});

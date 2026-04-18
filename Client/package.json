@@ -1,0 +1,16 @@
+{
+  "name": "test-mqtt-electron",
+  "version": "1.0.0",
+  "description": "MQTT 桌面调试工具（Electron 版）",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron ."
+  },
+  "dependencies": {
+    "mqtt": "^5.10.4"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

@@ -32,6 +32,9 @@ public partial class MainFrom : Form
     private const int WM_NCLBUTTONDOWN = 0xA1;
     private const int HT_CAPTION = 0x2;
 
+    /// <summary>
+    /// 初始化主窗体实例
+    /// </summary>
     public MainFrom()
     {
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -66,11 +69,19 @@ public partial class MainFrom : Form
         LoadConfig();
     }
 
+    /// <summary>
+    /// 为正则表达式文本框附加事件处理程序
+    /// </summary>
     private void AttachRegexTextBoxEvents()
     {
         textBoxFilterRegex.KeyDown += TextBoxFilterRegex_KeyDown;
     }
 
+    /// <summary>
+    /// 处理正则表达式文本框的按键事件，支持Ctrl+V粘贴操作
+    /// </summary>
+    /// <param name="sender">事件发送者</param>
+    /// <param name="e">按键事件参数</param>
     private void TextBoxFilterRegex_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Control && e.KeyCode == Keys.V)
@@ -90,6 +101,10 @@ public partial class MainFrom : Form
 
 
 
+    /// <summary>
+    /// 重写窗口过程，处理粘贴消息以支持正则表达式文本框的粘贴操作
+    /// </summary>
+    /// <param name="m">窗口消息</param>
     protected override void WndProc(ref Message m)
     {
         const int WM_PASTE = 0x0302;
@@ -111,6 +126,11 @@ public partial class MainFrom : Form
         base.WndProc(ref m);
     }
 
+    /// <summary>
+    /// 处理连接按钮点击事件，根据当前连接状态执行连接或断开操作
+    /// </summary>
+    /// <param name="sender">事件发送者</param>
+    /// <param name="e">事件参数</param>
     private async void ButtonConnect_Click(object? sender, EventArgs e)
     {
         if (_isConnected)
@@ -123,10 +143,18 @@ public partial class MainFrom : Form
         }
     }
 
+    /// <summary>
+    /// 为文本框附加事件处理程序（预留方法）
+    /// </summary>
     private void AttachTextBoxEvents()
     {
     }
 
+    /// <summary>
+    /// 处理连接菜单项点击事件
+    /// </summary>
+    /// <param name="sender">事件发送者</param>
+    /// <param name="e">事件参数</param>
     private async void ConnectToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         await ConnectAsync();

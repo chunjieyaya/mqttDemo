@@ -21,8 +21,6 @@ const elements = {
   addSubscriptionButton: document.querySelector("#add-subscription-button"),
   subscriptionList: document.querySelector("#subscription-list"),
   subscriptionCount: document.querySelector("#subscription-count"),
-  heroStatusText: document.querySelector("#hero-status-text"),
-  heroSubscriptionText: document.querySelector("#hero-subscription-text"),
   filterTopicSelect: document.querySelector("#filter-topic-select"),
   filterRegexInput: document.querySelector("#filter-regex-input"),
   filterHint: document.querySelector("#filter-hint"),
@@ -88,7 +86,7 @@ async function bootstrap() {
   });
 
   window.mqttApi.onLog((payload) => {
-    state.logs.push(payload);
+    state.logs.unshift(payload);
     renderLogs();
   });
 
@@ -121,8 +119,6 @@ function renderConnectionState() {
   elements.localIpInput.value = state.localIp;
   elements.configPath.textContent = state.configPath ? `配置文件：${state.configPath}` : "";
   elements.connectButton.textContent = state.isConnected ? "断开连接" : "连接";
-  elements.heroStatusText.textContent = state.isConnected ? "已连接" : "未连接";
-  elements.heroSubscriptionText.textContent = String(state.subscriptions.length);
 
   elements.connectionBadge.textContent = state.isConnected ? "已连接" : "未连接";
   elements.connectionBadge.classList.toggle("connected", state.isConnected);
@@ -213,9 +209,9 @@ function renderLogs() {
     })
     .join("");
 
-  // 自动滚动到底部
+  // 自动滚动到顶部（新消息显示在最前面）
   if (elements.autoScrollCheckbox.checked && filteredLogs.length > 0) {
-    elements.logList.scrollTop = elements.logList.scrollHeight;
+    elements.logList.scrollTop = 0;
   }
 }
 

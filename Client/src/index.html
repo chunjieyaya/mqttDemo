@@ -11,12 +11,6 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand-card">
-        <p class="eyebrow">Electron UI</p>
-        <h1>MQTT 工作台</h1>
-        <p class="brand-copy">保留原项目的调试能力，界面切到 Electron，逻辑通过 IPC 驱动。</p>
-      </div>
-
       <section class="panel">
         <div class="panel-title-row">
           <h2>连接信息</h2>
@@ -74,23 +68,7 @@
     </aside>
 
     <main class="content">
-      <section class="hero-card">
-        <div>
-          <p class="eyebrow">Message Console</p>
-          <h2>消息过滤与追踪</h2>
-          <p class="hero-copy">支持按主题筛选、按正则过滤，并区分发送与接收消息。</p>
-        </div>
-        <div class="hero-stats">
-          <div class="stat-item">
-            <span>状态</span>
-            <strong id="hero-status-text">未连接</strong>
-          </div>
-          <div class="stat-item">
-            <span>已加载订阅</span>
-            <strong id="hero-subscription-text">0</strong>
-          </div>
-        </div>
-      </section>
+
 
       <section class="panel">
         <div class="panel-title-row">
@@ -111,20 +89,6 @@
         </div>
 
         <p id="filter-hint" class="muted-text">留空时显示全部消息。</p>
-      </section>
-
-      <section class="panel log-panel">
-        <div class="panel-title-row">
-          <h2>消息日志</h2>
-          <div class="log-controls">
-            <label class="checkbox-field">
-              <input id="auto-scroll-checkbox" type="checkbox" checked>
-              <span>是否滚动最新日志</span>
-            </label>
-            <span id="log-count" class="panel-metric">0</span>
-          </div>
-        </div>
-        <div id="log-list" class="log-list"></div>
       </section>
 
       <section class="panel">
@@ -161,6 +125,20 @@
           <button id="publish-button" class="primary-button">发送消息</button>
           <p id="publish-hint" class="muted-text">Base64 和十六进制会在主进程转换为二进制载荷。</p>
         </div>
+      </section>
+
+      <section class="panel log-panel">
+        <div class="panel-title-row">
+          <h2>消息日志</h2>
+          <div class="log-controls">
+            <label class="checkbox-field">
+              <input id="auto-scroll-checkbox" type="checkbox" checked>
+              <span>是否滚动最新日志</span>
+            </label>
+            <span id="log-count" class="panel-metric">0</span>
+          </div>
+        </div>
+        <div id="log-list" class="log-list"></div>
       </section>
     </main>
   </div>

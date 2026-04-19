@@ -388,6 +388,12 @@ function createMainWindow() {
 
   // 默认最大化窗口
   mainWindow.maximize();
+
+  // 根据环境控制调试工具
+  if (!app.isPackaged) {
+    // 开发环境：打开调试工具并设置窗口分离
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
+  }
 }
 
 function registerIpcHandlers() {

@@ -379,12 +379,15 @@ function createMainWindow() {
 
   mqttService.setMainWindow(mainWindow);
   mainWindow.setMenuBarVisibility(false);
-  
+
   const htmlPath = path.resolve(__dirname, "..", "src", "index.html");
-  
+
   mainWindow.loadFile(htmlPath).catch(error => {
     console.error("Failed to load HTML:", error);
   });
+
+  // 默认最大化窗口
+  mainWindow.maximize();
 }
 
 function registerIpcHandlers() {

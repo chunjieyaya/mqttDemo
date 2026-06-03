@@ -320,9 +320,28 @@ textarea {
 }
 
 .subscription-item strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
   white-space: nowrap;
+  text-overflow: clip;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.subscription-item strong::-webkit-scrollbar {
+  height: 6px;
+}
+
+.subscription-item strong::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.subscription-item strong::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 3px;
 }
 
 .subscription-item button {
@@ -332,6 +351,8 @@ textarea {
   border-radius: 999px;
   padding: 8px 12px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .log-panel {
@@ -383,11 +404,51 @@ textarea {
   font-size: 13px;
 }
 
+.log-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+
 .log-message {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.56;
+  font-family: inherit;
+}
+
+.log-message.json {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(30, 22, 15, 0.05);
+  font-family: "Consolas", "Cascadia Mono", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.log-resend-button {
+  border: none;
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: rgba(50, 90, 67, 0.12);
+  color: var(--success);
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.log-resend-button:hover {
+  transform: translateY(-1px);
+}
+
+.log-resend-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .toast {

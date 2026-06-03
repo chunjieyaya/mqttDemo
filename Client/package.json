@@ -2,15 +2,53 @@
   "name": "test-mqtt-electron",
   "version": "1.0.0",
   "description": "MQTT 桌面调试工具（Electron 版）",
+  "author": "MQTT Demo",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "dev": "electron ."
+    "dev": "electron .",
+    "build": "electron-builder",
+    "prebuild:win": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
+    "build:win": "electron-builder --win --x64 -c.win.signAndEditExecutable=false",
+    "prebuild:win:signed": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
+    "build:win:signed": "node .\\scripts\\Check-WindowsSigning.js && electron-builder --win --x64 -c.forceCodeSigning=true -c.win.signAndEditExecutable=false",
+    "icon:build": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
+    "sign:check": "node .\\scripts\\Check-WindowsSigning.js"
   },
   "dependencies": {
     "mqtt": "^5.10.4"
   },
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.7"
+  },
+  "build": {
+    "appId": "com.mqtt.demo",
+    "productName": "MQTT调试工具",
+    "copyright": "Copyright © 2026 ${author}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/",
+      "src/",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build-assets/app-icon.ico",
+      "signtoolOptions": {
+        "certificateFile": "D:\\tmp\\mqttDemo\\Client\\mqtttest.pfx"
+      }
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

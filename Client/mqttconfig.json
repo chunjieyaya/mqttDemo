@@ -1,9 +1,10 @@
 {
-  "server": "localhost",
+  "server": "10.0.3.176",
   "port": 1883,
-  "username": "",
-  "password": "",
+  "username": "test",
+  "password": "testtest",
   "subscriptions": [
-    "test/topic"
+    "/zbgw/a4f00f6cd0a8/manage",
+    "/zbgw/a4f00f6cd0a8/sub/control"
   ]
 }

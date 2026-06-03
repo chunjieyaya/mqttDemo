@@ -17,6 +17,7 @@ const elements = {
   portInput: document.querySelector("#port-input"),
   usernameInput: document.querySelector("#username-input"),
   passwordInput: document.querySelector("#password-input"),
+  clientIdInput: document.querySelector("#client-id-input"),
   subscriptionInput: document.querySelector("#subscription-input"),
   addSubscriptionButton: document.querySelector("#add-subscription-button"),
   subscriptionList: document.querySelector("#subscription-list"),
@@ -66,12 +67,14 @@ function bindEvents() {
   });
 
   elements.publishButton.addEventListener("click", handlePublish);
+  elements.logList.addEventListener("click", handleLogListClick);
 
   [
     elements.serverInput,
     elements.portInput,
     elements.usernameInput,
     elements.passwordInput,
+    elements.clientIdInput,
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
   });
@@ -92,6 +95,9 @@ async function bootstrap() {
 
   const initialState = await window.mqttApi.getInitialState();
   applyState(initialState);
+  if (!initialState.config?.clientId) {
+    await window.mqttApi.updateConfig(getConnectionPayload());
+  }
   renderAll();
 }
 
@@ -100,11 +106,13 @@ function applyState(nextState) {
   state.localIp = nextState.localIp || "未找到";
   state.configPath = nextState.configPath || "";
   state.subscriptions = [...(nextState.config?.subscriptions || [])];
+  const clientId = nextState.config?.clientId || createDefaultClientId();
 
   elements.serverInput.value = nextState.config?.server || "";
   elements.portInput.value = String(nextState.config?.port || 1883);
   elements.usernameInput.value = nextState.config?.username || "";
   elements.passwordInput.value = nextState.config?.password || "";
+  elements.clientIdInput.value = clientId;
 }
 
 function renderAll() {
@@ -190,12 +198,17 @@ function renderLogs() {
 
   elements.logList.innerHTML = filteredLogs
     .map((item) => {
+      const originalIndex = state.logs.indexOf(item);
       const timeText = new Date(item.time).toLocaleTimeString("zh-CN", {
         hour12: false,
       });
       const topicColor = getTopicColor(item.topic);
       const itemClass = item.topic === "系统" ? "log-item system" : item.isSent ? "log-item sent" : "log-item";
       const direction = item.isSent ? "发送" : "接收";
+      const resendButton = item.topic === "系统"
+        ? ""
+        : `<button type="button" class="log-resend-button" data-log-index="${originalIndex}">再次发送</button>`;
+      const formattedMessage = formatLogMessage(item.message);
 
       return `
         <article class="${itemClass}" style="--topic-color:${topicColor}">
@@ -203,7 +216,10 @@ function renderLogs() {
             <span>[${timeText}] [${direction}] [${escapeHtml(item.topic)}]</span>
             <span>${escapeHtml(topicColor.toUpperCase())}</span>
           </div>
-          <p class="log-message">${escapeHtml(item.message)}</p>
+          <div class="log-body">
+            <pre class="log-message${formattedMessage.isJson ? " json" : ""}">${formattedMessage.html}</pre>
+            ${resendButton}
+          </div>
         </article>
       `;
     })
@@ -250,6 +266,34 @@ function getFilteredLogs() {
 
     return validPatterns.some((regex) => regex.test(item.message) || regex.test(item.topic));
   });
+}
+
+async function handleLogListClick(event) {
+  const button = event.target.closest(".log-resend-button");
+  if (!button) {
+    return;
+  }
+
+  const logItem = state.logs[Number(button.dataset.logIndex)];
+  if (!logItem) {
+    showToast("日志已变化，请重新选择消息", true);
+    return;
+  }
+
+  try {
+    button.disabled = true;
+    // 发送日志会记录原数据类型，避免 Base64/十六进制重发时被误当成普通文本。
+    await window.mqttApi.publish({
+      topic: logItem.topic,
+      messageType: Number(logItem.messageType) || 0,
+      message: logItem.message,
+    });
+    showToast("消息已再次发送");
+  } catch (error) {
+    showToast(error.message || "再次发送失败", true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function handleConnectToggle() {
@@ -312,6 +356,7 @@ function getConnectionPayload() {
     port: Number(elements.portInput.value) || 1883,
     username: elements.usernameInput.value.trim(),
     password: elements.passwordInput.value,
+    clientId: elements.clientIdInput.value.trim() || createDefaultClientId(),
     subscriptions: [...state.subscriptions],
   };
 }
@@ -347,6 +392,37 @@ function getTopicColor(topic) {
   }
 
   return palette[Math.abs(hash) % palette.length];
+}
+
+function formatLogMessage(message) {
+  const text = String(message ?? "");
+  const trimmed = text.trim();
+  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object") {
+        return {
+          html: escapeHtml(JSON.stringify(parsed, null, 2)),
+          isJson: true,
+        };
+      }
+    } catch {
+      // 非法 JSON 保持原样显示，避免误判后影响原始消息内容。
+    }
+  }
+
+  return {
+    html: escapeHtml(text),
+    isJson: false,
+  };
+}
+
+function createDefaultClientId() {
+  if (window.crypto?.randomUUID) {
+    return `mqtt_${window.crypto.randomUUID().replaceAll("-", "")}`;
+  }
+
+  return `mqtt_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
 }
 
 function showToast(message, isError = false) {

@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Test MQTT Electron</title>
+  <title>Test MQTT Client-春杰V1.0</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 
@@ -30,7 +30,7 @@
 
           <label class="field">
             <span>本机 IP</span>
-            <input id="local-ip-input" type="text" readonly />
+            <input id="local-ip-input" type="text" />
           </label>
         </div>
 
@@ -42,6 +42,11 @@
         <label class="field">
           <span>密码</span>
           <input id="password-input" type="password" placeholder="可选" />
+        </label>
+
+        <label class="field">
+          <span>Client ID</span>
+          <input id="client-id-input" type="text" placeholder="默认随机字符串" />
         </label>
 
         <div class="action-row">
@@ -108,7 +113,7 @@
             <span>数据类型</span>
             <select id="publish-type-select">
               <option value="0">UTF-8 文本</option>
-              <option value="1">JSON 文本</option>
+              <option value="1" selected>JSON 文本</option>
               <option value="2">原始字符串</option>
               <option value="3">Base64</option>
               <option value="4">十六进制</option>

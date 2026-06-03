@@ -10,6 +10,7 @@ const DEFAULT_CONFIG = {
   port: 1883,
   username: "",
   password: "",
+  clientId: "",
   subscriptions: [],
 };
 
@@ -53,6 +54,7 @@ class MqttService {
       ...this.config,
       ...partialConfig,
       port: Number(partialConfig.port ?? this.config.port) || 1883,
+      clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
       subscriptions: Array.isArray(partialConfig.subscriptions)
         ? [...new Set(partialConfig.subscriptions.filter(Boolean))]
         : this.config.subscriptions,
@@ -63,7 +65,14 @@ class MqttService {
   }
 
   getConfigPath() {
-    return path.join(__dirname, "..", "mqttconfig.json");
+    // 打包后 __dirname 会指向应用资源目录，不适合作为可写配置目录。
+    // portable 包运行时，process.execPath 会落到临时解压目录，需要优先使用启动器注入的原始目录。
+    // 其他打包场景再回退到 exe 所在目录；开发环境使用启动命令所在目录。
+    const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+    const startupDir = app.isPackaged
+      ? (portableDir && portableDir.trim()) || path.dirname(process.execPath)
+      : process.cwd();
+    return path.join(startupDir, "mqttconfig.json");
   }
 
   getState() {
@@ -97,12 +106,13 @@ class MqttService {
     });
   }
 
-  pushLog({ topic, message, isSent }) {
+  pushLog({ topic, message, isSent, messageType = 0 }) {
     this.sendToRenderer("mqtt:log", {
       time: new Date().toISOString(),
       topic,
       message,
       isSent,
+      messageType,
     });
   }
 
@@ -127,7 +137,7 @@ class MqttService {
     };
     await this.saveConfig();
 
-    const clientId = `TestMqtt_${Date.now()}`;
+    const clientId = String(this.config.clientId || "").trim() || `TestMqtt_${Date.now()}`;
     const options = {
       host: this.config.server,
       port: this.config.port,
@@ -324,6 +334,8 @@ class MqttService {
       topic,
       message: content,
       isSent: true,
+      // 发送日志保留类型，前端“再次发送”才能按原载荷格式复用。
+      messageType,
     });
   }
 }
@@ -386,13 +398,13 @@ function createMainWindow() {
     console.error("Failed to load HTML:", error);
   });
 
-  // 默认最大化窗口
-  mainWindow.maximize();
+  // 默认以普通窗口居中显示，避免启动后直接全屏。
+  mainWindow.center();
 
   // 根据环境控制调试工具
   if (!app.isPackaged) {
     // 开发环境：打开调试工具并设置窗口分离
-    mainWindow.webContents.openDevTools({ mode: 'detach' });
+    //mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
 }
 

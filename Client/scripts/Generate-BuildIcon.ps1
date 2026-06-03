@@ -8,6 +8,57 @@ $ErrorActionPreference = "Stop"
 
 Add-Type -AssemblyName System.Drawing
 
+function Get-SourceImage {
+    param(
+        [string]$Path
+    )
+
+    try {
+        # 优先走 Image.FromFile。
+        # 一些 ICO 文件（尤其是包含 PNG 压缩帧或多尺寸帧的 ICO）在 Icon(Stream) 上会抛出
+        # “操作成功完成” 这种误导性异常，但 GDI+ 直接按图片解码通常更稳定。
+        return [System.Drawing.Image]::FromFile($Path)
+    }
+    catch {
+        $extension = [System.IO.Path]::GetExtension($Path)
+        if (-not ($extension -and $extension.Equals(".ico", [System.StringComparison]::OrdinalIgnoreCase))) {
+            throw
+        }
+
+        # 兼容少数无法被 Image.FromFile 直接识别、但仍可作为 Icon 载入的旧格式 ICO。
+        $iconStream = [System.IO.File]::OpenRead($Path)
+        try {
+            $icon = New-Object System.Drawing.Icon($iconStream)
+            try {
+                return $icon.ToBitmap()
+            }
+            finally {
+                $icon.Dispose()
+            }
+        }
+        catch {
+            throw "无法读取源图标文件 '$Path'。Image.FromFile 和 Icon(Stream) 都失败了，请检查该 ICO 是否损坏，或先转换成 PNG 再重试。原始错误: $($_.Exception.Message)"
+        }
+        finally {
+            $iconStream.Dispose()
+        }
+    }
+}
+
+function Copy-IcoFile {
+    param(
+        [string]$SourcePath,
+        [string]$DestinationPath
+    )
+
+    $outputDirectory = Split-Path -Parent $DestinationPath
+    if ($outputDirectory -and -not (Test-Path -LiteralPath $outputDirectory)) {
+        New-Item -ItemType Directory -Path $outputDirectory | Out-Null
+    }
+
+    [System.IO.File]::Copy($SourcePath, $DestinationPath, $true)
+}
+
 function New-ResizedBitmap {
     param(
         [System.Drawing.Image]$SourceImage,
@@ -144,11 +195,24 @@ $sourcePath = Resolve-Path -LiteralPath $SourceIcon
 $outputPath = Join-Path -Path (Get-Location) -ChildPath $OutputIcon
 $sizes = 16, 24, 32, 48, 64, 128, 256
 $bitmaps = New-Object 'System.Collections.Generic.List[System.Drawing.Bitmap]'
+$sourceExtension = [System.IO.Path]::GetExtension($sourcePath)
+
+if ($sourceExtension -and $sourceExtension.Equals(".ico", [System.StringComparison]::OrdinalIgnoreCase)) {
+    # 源文件本身已经是 Windows ICO 时，直接复制最稳妥。
+    # 这样可以避开 System.Drawing 在部分 ICO（尤其含 PNG 帧）上的解码兼容性问题。
+    Copy-IcoFile -SourcePath $sourcePath -DestinationPath $outputPath
+    Write-Host "Generated Windows build icon: $outputPath"
+    return
+}
 
 try {
-    $image = [System.Drawing.Image]::FromFile($sourcePath)
+    $image = Get-SourceImage -Path $sourcePath
 
     try {
+        if ($null -eq $image) {
+            throw "Get-SourceImage returned null for '$sourcePath'."
+        }
+
         foreach ($size in $sizes) {
             $bitmaps.Add((New-ResizedBitmap -SourceImage $image -Size $size))
         }
@@ -156,7 +220,9 @@ try {
         Write-IcoFile -Bitmaps $bitmaps -Path $outputPath
     }
     finally {
-        $image.Dispose()
+        if ($null -ne $image) {
+            $image.Dispose()
+        }
     }
 }
 finally {

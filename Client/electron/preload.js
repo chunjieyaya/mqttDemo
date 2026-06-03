@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld("mqttApi", {
   updateConfig: (payload) => ipcRenderer.invoke("config:update", payload),
   connect: (payload) => ipcRenderer.invoke("mqtt:connect", payload),
   disconnect: () => ipcRenderer.invoke("mqtt:disconnect"),
+  startServer: (payload) => ipcRenderer.invoke("mqtt:start-server", payload),
+  stopServer: () => ipcRenderer.invoke("mqtt:stop-server"),
   addSubscription: (topic) => ipcRenderer.invoke("mqtt:add-subscription", topic),
   removeSubscription: (topic) => ipcRenderer.invoke("mqtt:remove-subscription", topic),
   publish: (payload) => ipcRenderer.invoke("mqtt:publish", payload),

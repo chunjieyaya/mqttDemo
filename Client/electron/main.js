@@ -3,11 +3,14 @@ const path = require("path");
 const fs = require("fs");
 const fsPromises = require("fs/promises");
 const os = require("os");
+const net = require("net");
+const createAedes = require("aedes");
 const mqtt = require("mqtt");
 
 const DEFAULT_CONFIG = {
   server: "localhost",
   port: 1883,
+  serverListenPort: 1883,
   username: "",
   password: "",
   clientId: "",
@@ -18,6 +21,9 @@ class MqttService {
   constructor() {
     this.client = null;
     this.isConnected = false;
+    this.broker = null;
+    this.brokerServer = null;
+    this.isServerRunning = false;
     this.config = { ...DEFAULT_CONFIG };
     this.mainWindow = null;
     this.isManualDisconnect = false;
@@ -54,6 +60,7 @@ class MqttService {
       ...this.config,
       ...partialConfig,
       port: Number(partialConfig.port ?? this.config.port) || 1883,
+      serverListenPort: Number(partialConfig.serverListenPort ?? this.config.serverListenPort) || 1883,
       clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
       subscriptions: Array.isArray(partialConfig.subscriptions)
         ? [...new Set(partialConfig.subscriptions.filter(Boolean))]
@@ -82,6 +89,7 @@ class MqttService {
         subscriptions: [...this.config.subscriptions],
       },
       isConnected: this.isConnected,
+      isServerRunning: this.isServerRunning,
       localIp: getLocalIPv4(),
       configPath: this.getConfigPath(),
     };
@@ -338,6 +346,100 @@ class MqttService {
       messageType,
     });
   }
+
+  async startServer(serverConfig) {
+    const listenPort = Number(serverConfig?.serverListenPort ?? this.config.serverListenPort) || 1883;
+    await this.updateConfig({ serverListenPort: listenPort });
+
+    if (this.isServerRunning) {
+      if (this.config.serverListenPort === listenPort) {
+        return this.getState();
+      }
+      await this.stopServer();
+    }
+
+    const broker = createAedes();
+    const brokerServer = net.createServer(broker.handle);
+
+    broker.on("client", (client) => {
+      this.pushSystemLog(`[服务端] 客户端已连接: ${client?.id || "unknown"}`);
+    });
+
+    broker.on("clientDisconnect", (client) => {
+      this.pushSystemLog(`[服务端] 客户端已断开: ${client?.id || "unknown"}`);
+    });
+
+    broker.on("publish", (packet, client) => {
+      if (!client || !packet?.topic || packet.topic.startsWith("$SYS")) {
+        return;
+      }
+
+      this.pushLog({
+        topic: packet.topic,
+        message: packet.payload ? packet.payload.toString("utf8") : "",
+        isSent: false,
+      });
+    });
+
+    await new Promise((resolve, reject) => {
+      const handleError = (error) => {
+        brokerServer.removeListener("listening", handleListening);
+        reject(error);
+      };
+
+      const handleListening = () => {
+        brokerServer.removeListener("error", handleError);
+        resolve();
+      };
+
+      brokerServer.once("error", handleError);
+      brokerServer.once("listening", handleListening);
+      brokerServer.listen(listenPort, "0.0.0.0");
+    });
+
+    brokerServer.on("close", () => {
+      this.isServerRunning = false;
+      this.emitState();
+    });
+
+    brokerServer.on("error", (error) => {
+      this.pushSystemLog(`[服务端] 运行异常: ${error.message}`);
+    });
+
+    this.broker = broker;
+    this.brokerServer = brokerServer;
+    this.isServerRunning = true;
+    this.emitState();
+    this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}`);
+    return this.getState();
+  }
+
+  async stopServer() {
+    const currentServer = this.brokerServer;
+    const currentBroker = this.broker;
+
+    this.brokerServer = null;
+    this.broker = null;
+
+    if (!currentServer || !currentBroker) {
+      this.isServerRunning = false;
+      this.emitState();
+      return this.getState();
+    }
+
+    await new Promise((resolve) => {
+      currentServer.close(() => resolve());
+    });
+
+    await new Promise((resolve) => {
+      currentBroker.close(() => resolve());
+    });
+
+    this.isServerRunning = false;
+    this.emitState();
+    this.pushSystemLog("[服务端] 已停止");
+    return this.getState();
+  }
 }
 
 function convertToPayload(content, messageType) {
@@ -423,6 +525,14 @@ function registerIpcHandlers() {
 
   ipcMain.handle("mqtt:disconnect", async () => {
     return mqttService.disconnect();
+  });
+
+  ipcMain.handle("mqtt:start-server", async (_event, config) => {
+    return mqttService.startServer(config);
+  });
+
+  ipcMain.handle("mqtt:stop-server", async () => {
+    return mqttService.stopServer();
   });
 
   ipcMain.handle("mqtt:add-subscription", async (_event, topic) => {

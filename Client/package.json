@@ -16,7 +16,9 @@
     "sign:check": "node .\\scripts\\Check-WindowsSigning.js"
   },
   "dependencies": {
-    "mqtt": "^5.10.4"
+    "aedes": "^1.0.2",
+    "mqtt": "^5.10.4",
+    "mqtt-packet": "^9.0.2"
   },
   "devDependencies": {
     "electron": "^35.0.0",

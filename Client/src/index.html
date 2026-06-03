@@ -17,42 +17,72 @@
           <span id="connection-badge" class="status-badge disconnected">未连接</span>
         </div>
 
-        <label class="field">
-          <span>服务器</span>
-          <input id="server-input" type="text" placeholder="localhost" />
-        </label>
-
-        <div class="grid-two">
-          <label class="field">
-            <span>端口</span>
-            <input id="port-input" type="number" placeholder="1883" />
-          </label>
-
-          <label class="field">
-            <span>本机 IP</span>
-            <input id="local-ip-input" type="text" />
-          </label>
+        <div class="mode-tabs" id="connection-mode-tabs">
+          <button type="button" class="mode-tab active" data-mode="client">MQTT 客户端</button>
+          <button type="button" class="mode-tab" data-mode="server">MQTT 服务器</button>
         </div>
 
-        <label class="field">
-          <span>用户名</span>
-          <input id="username-input" type="text" placeholder="可选" />
-        </label>
+        <div id="client-connection-panel" class="mode-panel active">
+          <label class="field">
+            <span>服务器</span>
+            <input id="server-input" type="text" placeholder="localhost" />
+          </label>
 
-        <label class="field">
-          <span>密码</span>
-          <input id="password-input" type="password" placeholder="可选" />
-        </label>
+          <div class="grid-two">
+            <label class="field">
+              <span>端口</span>
+              <input id="port-input" type="number" placeholder="1883" />
+            </label>
 
-        <label class="field">
-          <span>Client ID</span>
-          <input id="client-id-input" type="text" placeholder="默认随机字符串" />
-        </label>
+            <label class="field">
+              <span>本机 IP</span>
+              <input id="local-ip-input" type="text" />
+            </label>
+          </div>
 
-        <div class="action-row">
-          <div style="display: flex; flex-direction: column; align-items: left;">
-            <button id="connect-button" class="primary-button">连接</button>
-            <p id="config-path" class="muted-text"></p>
+          <label class="field">
+            <span>用户名</span>
+            <input id="username-input" type="text" placeholder="可选" />
+          </label>
+
+          <label class="field">
+            <span>密码</span>
+            <input id="password-input" type="password" placeholder="可选" />
+          </label>
+
+          <label class="field">
+            <span>Client ID</span>
+            <input id="client-id-input" type="text" placeholder="默认随机字符串" />
+          </label>
+
+          <div class="action-row">
+            <div style="display: flex; flex-direction: column; align-items: left;">
+              <button id="connect-button" class="primary-button">连接</button>
+              <p id="config-path" class="muted-text"></p>
+            </div>
+          </div>
+        </div>
+
+        <div id="server-connection-panel" class="mode-panel">
+          <div class="grid-two">
+            <label class="field">
+              <span>监听端口</span>
+              <input id="server-listen-port-input" type="number" placeholder="1883" />
+            </label>
+
+            <label class="field">
+              <span>本机 IP</span>
+              <input id="server-local-ip-input" type="text" />
+            </label>
+          </div>
+
+          <p class="muted-text server-hint">启动后可使用本机 IP 和监听端口作为 MQTT Broker 地址。</p>
+
+          <div class="action-row">
+            <div style="display: flex; flex-direction: column; align-items: left;">
+              <button id="server-toggle-button" class="secondary-button">启动服务器</button>
+              <p id="server-status-text" class="muted-text"></p>
+            </div>
           </div>
         </div>
       </section>

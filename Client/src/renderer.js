@@ -1,20 +1,29 @@
 const state = {
   isConnected: false,
+  isServerRunning: false,
   localIp: "未找到",
   configPath: "",
   subscriptions: [],
   logs: [],
   filterTopic: "全部",
   filterRegex: "",
+  connectionMode: "client",
 };
 
 const elements = {
   connectionBadge: document.querySelector("#connection-badge"),
+  connectionModeTabs: document.querySelector("#connection-mode-tabs"),
+  clientConnectionPanel: document.querySelector("#client-connection-panel"),
+  serverConnectionPanel: document.querySelector("#server-connection-panel"),
   connectButton: document.querySelector("#connect-button"),
+  serverToggleButton: document.querySelector("#server-toggle-button"),
+  serverStatusText: document.querySelector("#server-status-text"),
   configPath: document.querySelector("#config-path"),
   localIpInput: document.querySelector("#local-ip-input"),
+  serverLocalIpInput: document.querySelector("#server-local-ip-input"),
   serverInput: document.querySelector("#server-input"),
   portInput: document.querySelector("#port-input"),
+  serverListenPortInput: document.querySelector("#server-listen-port-input"),
   usernameInput: document.querySelector("#username-input"),
   passwordInput: document.querySelector("#password-input"),
   clientIdInput: document.querySelector("#client-id-input"),
@@ -42,6 +51,7 @@ let configSyncTimer = null;
 
 function bindEvents() {
   elements.connectButton.addEventListener("click", handleConnectToggle);
+  elements.serverToggleButton.addEventListener("click", handleServerToggle);
   elements.addSubscriptionButton.addEventListener("click", handleAddSubscription);
   elements.subscriptionInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
@@ -66,12 +76,20 @@ function bindEvents() {
     showToast("日志已清空");
   });
 
+  elements.connectionModeTabs.querySelectorAll("[data-mode]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.connectionMode = button.dataset.mode;
+      renderConnectionMode();
+    });
+  });
+
   elements.publishButton.addEventListener("click", handlePublish);
   elements.logList.addEventListener("click", handleLogListClick);
 
   [
     elements.serverInput,
     elements.portInput,
+    elements.serverListenPortInput,
     elements.usernameInput,
     elements.passwordInput,
     elements.clientIdInput,
@@ -103,6 +121,7 @@ async function bootstrap() {
 
 function applyState(nextState) {
   state.isConnected = Boolean(nextState.isConnected);
+  state.isServerRunning = Boolean(nextState.isServerRunning);
   state.localIp = nextState.localIp || "未找到";
   state.configPath = nextState.configPath || "";
   state.subscriptions = [...(nextState.config?.subscriptions || [])];
@@ -110,6 +129,7 @@ function applyState(nextState) {
 
   elements.serverInput.value = nextState.config?.server || "";
   elements.portInput.value = String(nextState.config?.port || 1883);
+  elements.serverListenPortInput.value = String(nextState.config?.serverListenPort || 1883);
   elements.usernameInput.value = nextState.config?.username || "";
   elements.passwordInput.value = nextState.config?.password || "";
   elements.clientIdInput.value = clientId;
@@ -117,6 +137,7 @@ function applyState(nextState) {
 
 function renderAll() {
   renderConnectionState();
+  renderConnectionMode();
   renderSubscriptions();
   renderFilterTopics();
   renderPublishTopics();
@@ -125,12 +146,36 @@ function renderAll() {
 
 function renderConnectionState() {
   elements.localIpInput.value = state.localIp;
+  elements.serverLocalIpInput.value = state.localIp;
   elements.configPath.textContent = state.configPath ? `配置文件：${state.configPath}` : "";
   elements.connectButton.textContent = state.isConnected ? "断开连接" : "连接";
+  elements.serverToggleButton.textContent = state.isServerRunning ? "停止服务器" : "启动服务器";
+  elements.serverToggleButton.className = state.isServerRunning ? "ghost-button" : "secondary-button";
+  elements.serverStatusText.textContent = state.isServerRunning
+    ? `服务端已启动：${state.localIp}:${elements.serverListenPortInput.value || "1883"}`
+    : "服务端未启动";
+  renderConnectionBadge();
+}
 
-  elements.connectionBadge.textContent = state.isConnected ? "已连接" : "未连接";
-  elements.connectionBadge.classList.toggle("connected", state.isConnected);
-  elements.connectionBadge.classList.toggle("disconnected", !state.isConnected);
+function renderConnectionMode() {
+  elements.connectionModeTabs.querySelectorAll("[data-mode]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.mode === state.connectionMode);
+  });
+
+  elements.clientConnectionPanel.classList.toggle("active", state.connectionMode === "client");
+  elements.serverConnectionPanel.classList.toggle("active", state.connectionMode === "server");
+  renderConnectionBadge();
+}
+
+function renderConnectionBadge() {
+  const isClientMode = state.connectionMode === "client";
+  const isActive = isClientMode ? state.isConnected : state.isServerRunning;
+
+  elements.connectionBadge.textContent = isClientMode
+    ? (state.isConnected ? "已连接" : "未连接")
+    : (state.isServerRunning ? "运行中" : "未启动");
+  elements.connectionBadge.classList.toggle("connected", isActive);
+  elements.connectionBadge.classList.toggle("disconnected", !isActive);
 }
 
 function renderSubscriptions() {
@@ -315,6 +360,27 @@ async function handleConnectToggle() {
   }
 }
 
+async function handleServerToggle() {
+  try {
+    elements.serverToggleButton.disabled = true;
+
+    if (state.isServerRunning) {
+      await window.mqttApi.stopServer();
+      showToast("MQTT 服务器已停止");
+      return;
+    }
+
+    await window.mqttApi.startServer({
+      serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
+    });
+    showToast("MQTT 服务器已启动");
+  } catch (error) {
+    showToast(error.message || "服务端操作失败", true);
+  } finally {
+    elements.serverToggleButton.disabled = false;
+  }
+}
+
 async function handleAddSubscription() {
   const topic = elements.subscriptionInput.value.trim();
   if (!topic) {
@@ -354,6 +420,7 @@ function getConnectionPayload() {
   return {
     server: elements.serverInput.value.trim(),
     port: Number(elements.portInput.value) || 1883,
+    serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
     username: elements.usernameInput.value.trim(),
     password: elements.passwordInput.value,
     clientId: elements.clientIdInput.value.trim() || createDefaultClientId(),

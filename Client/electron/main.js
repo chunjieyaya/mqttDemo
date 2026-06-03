@@ -4,7 +4,7 @@ const fs = require("fs");
 const fsPromises = require("fs/promises");
 const os = require("os");
 const net = require("net");
-const createAedes = require("aedes");
+const { Aedes } = require("aedes");
 const mqtt = require("mqtt");
 
 const DEFAULT_CONFIG = {
@@ -358,7 +358,7 @@ class MqttService {
       await this.stopServer();
     }
 
-    const broker = createAedes();
+    const broker = await Aedes.createBroker();
     const brokerServer = net.createServer(broker.handle);
 
     broker.on("client", (client) => {

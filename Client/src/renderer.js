@@ -24,6 +24,8 @@ const elements = {
   serverInput: document.querySelector("#server-input"),
   portInput: document.querySelector("#port-input"),
   serverListenPortInput: document.querySelector("#server-listen-port-input"),
+  serverUsernameInput: document.querySelector("#server-username-input"),
+  serverPasswordInput: document.querySelector("#server-password-input"),
   usernameInput: document.querySelector("#username-input"),
   passwordInput: document.querySelector("#password-input"),
   clientIdInput: document.querySelector("#client-id-input"),
@@ -90,6 +92,8 @@ function bindEvents() {
     elements.serverInput,
     elements.portInput,
     elements.serverListenPortInput,
+    elements.serverUsernameInput,
+    elements.serverPasswordInput,
     elements.usernameInput,
     elements.passwordInput,
     elements.clientIdInput,
@@ -130,6 +134,8 @@ function applyState(nextState) {
   elements.serverInput.value = nextState.config?.server || "";
   elements.portInput.value = String(nextState.config?.port || 1883);
   elements.serverListenPortInput.value = String(nextState.config?.serverListenPort || 1883);
+  elements.serverUsernameInput.value = nextState.config?.serverUsername || "";
+  elements.serverPasswordInput.value = nextState.config?.serverPassword || "";
   elements.usernameInput.value = nextState.config?.username || "";
   elements.passwordInput.value = nextState.config?.password || "";
   elements.clientIdInput.value = clientId;
@@ -152,7 +158,7 @@ function renderConnectionState() {
   elements.serverToggleButton.textContent = state.isServerRunning ? "停止服务器" : "启动服务器";
   elements.serverToggleButton.className = state.isServerRunning ? "ghost-button" : "secondary-button";
   elements.serverStatusText.textContent = state.isServerRunning
-    ? `服务端已启动：${state.localIp}:${elements.serverListenPortInput.value || "1883"}`
+    ? `服务端已启动：${state.localIp}:${elements.serverListenPortInput.value || "1883"}${isServerAuthEnabled() ? "，已启用认证" : ""}`
     : "服务端未启动";
   renderConnectionBadge();
 }
@@ -372,6 +378,8 @@ async function handleServerToggle() {
 
     await window.mqttApi.startServer({
       serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
+      serverUsername: elements.serverUsernameInput.value.trim(),
+      serverPassword: elements.serverPasswordInput.value,
     });
     showToast("MQTT 服务器已启动");
   } catch (error) {
@@ -421,11 +429,17 @@ function getConnectionPayload() {
     server: elements.serverInput.value.trim(),
     port: Number(elements.portInput.value) || 1883,
     serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
+    serverUsername: elements.serverUsernameInput.value.trim(),
+    serverPassword: elements.serverPasswordInput.value,
     username: elements.usernameInput.value.trim(),
     password: elements.passwordInput.value,
     clientId: elements.clientIdInput.value.trim() || createDefaultClientId(),
     subscriptions: [...state.subscriptions],
   };
+}
+
+function isServerAuthEnabled() {
+  return Boolean(elements.serverUsernameInput.value.trim() || elements.serverPasswordInput.value);
 }
 
 function scheduleConfigSync() {

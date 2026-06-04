@@ -76,7 +76,19 @@
             </label>
           </div>
 
-          <p class="muted-text server-hint">启动后可使用本机 IP 和监听端口作为 MQTT Broker 地址。</p>
+          <div class="grid-two">
+            <label class="field">
+              <span>服务端用户名</span>
+              <input id="server-username-input" type="text" placeholder="留空则不启用认证" />
+            </label>
+
+            <label class="field">
+              <span>服务端密码</span>
+              <input id="server-password-input" type="password" placeholder="留空则不启用认证" />
+            </label>
+          </div>
+
+          <p class="muted-text server-hint">启动后可使用本机 IP 和监听端口作为 MQTT Broker 地址；填写用户名或密码后会启用认证。</p>
 
           <div class="action-row">
             <div style="display: flex; flex-direction: column; align-items: left;">

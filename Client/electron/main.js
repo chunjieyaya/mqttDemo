@@ -11,6 +11,8 @@ const DEFAULT_CONFIG = {
   server: "localhost",
   port: 1883,
   serverListenPort: 1883,
+  serverUsername: "",
+  serverPassword: "",
   username: "",
   password: "",
   clientId: "",
@@ -349,7 +351,11 @@ class MqttService {
 
   async startServer(serverConfig) {
     const listenPort = Number(serverConfig?.serverListenPort ?? this.config.serverListenPort) || 1883;
-    await this.updateConfig({ serverListenPort: listenPort });
+    await this.updateConfig({
+      serverListenPort: listenPort,
+      serverUsername: String(serverConfig?.serverUsername ?? this.config.serverUsername ?? "").trim(),
+      serverPassword: String(serverConfig?.serverPassword ?? this.config.serverPassword ?? ""),
+    });
 
     if (this.isServerRunning) {
       if (this.config.serverListenPort === listenPort) {
@@ -360,6 +366,28 @@ class MqttService {
 
     const broker = await Aedes.createBroker();
     const brokerServer = net.createServer(broker.handle);
+
+    broker.authenticate = (client, username, password, callback) => {
+      const expectedUsername = String(this.config.serverUsername || "").trim();
+      const expectedPassword = String(this.config.serverPassword || "");
+      const authEnabled = Boolean(expectedUsername || expectedPassword);
+
+      // 服务端用户名/密码都留空时兼容原行为：允许匿名 MQTT 客户端连接。
+      if (!authEnabled) {
+        callback(null, true);
+        return;
+      }
+
+      const actualUsername = String(username || "").trim();
+      const actualPassword = password ? password.toString() : "";
+      const isAuthorized = actualUsername === expectedUsername && actualPassword === expectedPassword;
+
+      if (!isAuthorized) {
+        this.pushSystemLog(`[服务端] 客户端认证失败: ${client?.id || "unknown"}`);
+      }
+
+      callback(null, isAuthorized);
+    };
 
     broker.on("client", (client) => {
       this.pushSystemLog(`[服务端] 客户端已连接: ${client?.id || "unknown"}`);
@@ -410,7 +438,7 @@ class MqttService {
     this.brokerServer = brokerServer;
     this.isServerRunning = true;
     this.emitState();
-    this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}`);
+    this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}${this.config.serverUsername || this.config.serverPassword ? "，已启用用户名密码认证" : ""}`);
     return this.getState();
   }
 

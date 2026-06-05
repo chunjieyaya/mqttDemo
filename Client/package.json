@@ -9,9 +9,9 @@
     "dev": "electron .",
     "build": "electron-builder",
     "prebuild:win": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
-    "build:win": "electron-builder --win --x64 -c.win.signAndEditExecutable=false",
+    "build:win": "powershell -ExecutionPolicy Bypass -File ..\\build-windows.ps1",
     "prebuild:win:signed": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
-    "build:win:signed": "node .\\scripts\\Check-WindowsSigning.js && electron-builder --win --x64 -c.forceCodeSigning=true -c.win.signAndEditExecutable=false",
+    "build:win:signed": "node .\\scripts\\Check-WindowsSigning.js && electron-builder --win --x64 -c.forceCodeSigning=true",
     "icon:build": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
     "sign:check": "node .\\scripts\\Check-WindowsSigning.js"
   },
@@ -22,7 +22,8 @@
   },
   "devDependencies": {
     "electron": "^35.0.0",
-    "electron-builder": "^25.1.7"
+    "electron-builder": "^25.1.7",
+    "rcedit": "^4.0.1"
   },
   "build": {
     "appId": "com.mqtt.demo",
@@ -31,9 +32,11 @@
     "directories": {
       "output": "dist"
     },
+    "afterPack": "scripts/Apply-WindowsIcon.js",
     "files": [
       "electron/",
       "src/",
+      "build-assets/app-icon.ico",
       "package.json"
     ],
     "win": {

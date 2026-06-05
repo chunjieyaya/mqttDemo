@@ -502,6 +502,13 @@ function getLocalIPv4() {
   return "未找到";
 }
 
+function getAppIconPath() {
+  // 打包图标统一使用 build-assets/app-icon.ico。
+  // 之前窗口图标指向 app.ico，但 package.json 的 files 没有把 app.ico 打进 asar，
+  // 导致打包后的窗口/任务栏图标可能继续显示 Electron 默认图标或旧缓存。
+  return path.join(__dirname, "..", "build-assets", "app-icon.ico");
+}
+
 const mqttService = new MqttService();
 
 function createMainWindow() {
@@ -511,7 +518,7 @@ function createMainWindow() {
     minWidth: 1180,
     minHeight: 760,
     backgroundColor: "#f4efe7",
-    icon: path.join(__dirname, "..", "app.ico"),
+    icon: getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,

@@ -402,6 +402,31 @@ textarea {
   min-height: 320px;
 }
 
+.filter-bar {
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--border);
+}
+
+.filter-bar .grid-two {
+  margin-bottom: 0;
+}
+
+.filter-bar .field {
+  margin-bottom: 8px;
+}
+
+.filter-bar .field:last-of-type {
+  margin-bottom: 0;
+}
+
+.filter-bar .muted-text {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
 .log-list {
   display: flex;
   flex-direction: column;

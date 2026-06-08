@@ -1,8 +1,12 @@
 {
   "server": "10.0.3.176",
   "port": 1883,
+  "serverListenPort": 1883,
+  "serverUsername": "",
+  "serverPassword": "",
   "username": "test",
   "password": "testtest",
+  "clientId": "mqtt_5c9780d6f3824152bf3f4919fc82fcbd",
   "subscriptions": [
     "/zbgw/a4f00f6cd0a8/manage",
     "/zbgw/a4f00f6cd0a8/sub/control"

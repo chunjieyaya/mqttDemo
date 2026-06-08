@@ -116,25 +116,35 @@
 
     <main class="content">
 
-
-      <section class="panel">
+      <section class="panel log-panel">
         <div class="panel-title-row">
-          <h2>过滤条件</h2>
+          <h2>消息日志</h2>
+          <div class="log-controls">
+            <button id="clear-logs-button" class="ghost-button">清空日志</button>
+            <label class="checkbox-field">
+              <input id="auto-scroll-checkbox" type="checkbox" checked>
+              <span>自动滚动</span>
+            </label>
+            <span id="log-count" class="panel-metric">0</span>
+          </div>
         </div>
 
-        <div class="grid-two">
-          <label class="field">
-            <span>主题过滤</span>
-            <select id="filter-topic-select"></select>
-          </label>
+        <div class="filter-bar">
+          <div class="grid-two">
+            <label class="field">
+              <span>主题过滤</span>
+              <select id="filter-topic-select"></select>
+            </label>
 
-          <label class="field">
-            <span>正则过滤</span>
-            <input id="filter-regex-input" type="text" placeholder="支持用 | 分隔多个表达式" />
-          </label>
+            <label class="field">
+              <span>正则过滤</span>
+              <input id="filter-regex-input" type="text" placeholder="支持用 | 分隔多个表达式" />
+            </label>
+          </div>
+          <p id="filter-hint" class="muted-text">留空时显示全部消息。</p>
         </div>
 
-        <p id="filter-hint" class="muted-text">留空时显示全部消息。</p>
+        <div id="log-list" class="log-list"></div>
       </section>
 
       <section class="panel">
@@ -171,21 +181,6 @@
           <button id="publish-button" class="primary-button">发送消息</button>
           <p id="publish-hint" class="muted-text">Base64 和十六进制会在主进程转换为二进制载荷。</p>
         </div>
-      </section>
-
-      <section class="panel log-panel">
-        <div class="panel-title-row">
-          <h2>消息日志</h2>
-          <div class="log-controls">
-            <button id="clear-logs-button" class="ghost-button">清空日志</button>
-            <label class="checkbox-field">
-              <input id="auto-scroll-checkbox" type="checkbox" checked>
-              <span>是否滚动最新日志</span>
-            </label>
-            <span id="log-count" class="panel-metric">0</span>
-          </div>
-        </div>
-        <div id="log-list" class="log-list"></div>
       </section>
     </main>
   </div>

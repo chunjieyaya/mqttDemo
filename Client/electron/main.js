@@ -514,9 +514,9 @@ const mqttService = new MqttService();
 function createMainWindow() {
   const mainWindow = new BrowserWindow({
     width: 1440,
-    height: 990,
+    height: 1190,
     minWidth: 1180,
-    minHeight: 990,
+    minHeight: 1190,
     backgroundColor: "#f4efe7",
     icon: getAppIconPath(),
     webPreferences: {

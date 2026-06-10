@@ -122,7 +122,7 @@ function bindEvents() {
   elements.logList.addEventListener("click", handleLogListClick);
   elements.publishHistoryList.addEventListener("click", handlePublishHistoryClick);
   elements.publishHistorySearchInput.addEventListener("input", () => {
-    state.publishHistorySearch = elements.publishHistorySearchInput.value.trim().toLowerCase();
+    state.publishHistorySearch = elements.publishHistorySearchInput.value.trim();
     // 搜索后从第一页重新展示，避免之前“加载更多”的偏移让结果看起来缺失。
     state.publishHistoryVisibleCount = 10;
     renderPublishHistory();
@@ -565,24 +565,42 @@ function renderPublishHistory() {
 }
 
 function getFilteredPublishHistory() {
+  const historySearchMatcher = getPublishHistorySearchMatcher();
+
   return state.publishHistory
     .map((item, originalIndex) => ({ item, originalIndex }))
     .filter(({ item }) => {
-      if (!state.publishHistorySearch) {
+      if (!historySearchMatcher) {
         return true;
       }
 
-      // 统一转成小写字符串做模糊匹配，兼容 topic/message 缺失或非字符串的历史数据。
       const searchableText = [
         item.topic,
         item.message,
         getMessageTypeName(item.messageType),
       ]
-        .map((value) => String(value ?? "").toLowerCase())
+        .map((value) => String(value ?? ""))
         .join("\n");
 
-      return searchableText.includes(state.publishHistorySearch);
+      return historySearchMatcher(searchableText);
     });
+}
+
+function getPublishHistorySearchMatcher() {
+  const keyword = state.publishHistorySearch;
+
+  if (!keyword) {
+    return null;
+  }
+
+  try {
+    const regex = new RegExp(keyword, "i");
+    return (text) => regex.test(text);
+  } catch {
+    // 输入未闭合括号等无效正则时，回退到普通模糊搜索，避免搜索框一输入特殊字符就完全不可用。
+    const lowerKeyword = keyword.toLowerCase();
+    return (text) => text.toLowerCase().includes(lowerKeyword);
+  }
 }
 
 function renderLogs() {

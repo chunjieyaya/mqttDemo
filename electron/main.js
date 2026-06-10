@@ -690,6 +690,7 @@ function createMainWindow() {
     minHeight: 1190,
     backgroundColor: "#f4efe7",
     icon: getAppIconPath(),
+    show: false, // 先不显示，等待 ready-to-show
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -701,6 +702,12 @@ function createMainWindow() {
   mainWindow.setMenuBarVisibility(false);
 
   const htmlPath = path.resolve(__dirname, "..", "src", "index.html");
+
+  // 页面加载完成后显示窗口
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    mainWindow.center();
+  });
 
   mainWindow.loadFile(htmlPath).catch(error => {
     console.error("Failed to load HTML:", error);
@@ -725,9 +732,6 @@ function createMainWindow() {
       }
     }
   });
-
-  // 默认以普通窗口居中显示，避免启动后直接全屏。
-  mainWindow.center();
 
   // 根据环境控制调试工具
   if (!app.isPackaged) {

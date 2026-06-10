@@ -257,6 +257,16 @@ async function bootstrap() {
     await window.mqttApi.updateConfig(getConnectionPayload());
   }
   renderAll();
+
+  // 所有初始化完成后隐藏启动动画
+  const startupOverlay = document.getElementById("startup-overlay");
+  if (startupOverlay) {
+    startupOverlay.classList.add("hidden");
+    // 动画完全消失后从 DOM 中移除
+    setTimeout(() => {
+      startupOverlay.remove();
+    }, 500);
+  }
 }
 
 function applyState(nextState) {

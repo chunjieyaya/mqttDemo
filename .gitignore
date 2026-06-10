@@ -23,3 +23,4 @@ mqttpublishhistory.json
 # Windows 代码签名证书只能本机保存。
 *.pfx
 *.p12
+mqttDemo.zip

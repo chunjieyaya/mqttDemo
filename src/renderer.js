@@ -16,6 +16,7 @@ const state = {
   connectionMode: "client",
   publishTab: "compose",
   publishHistoryVisibleCount: 10,
+  publishHistorySearch: "",
 };
 
 const elements = {
@@ -61,6 +62,7 @@ const elements = {
   publishTabs: document.querySelector("#publish-tabs"),
   publishComposePanel: document.querySelector("#publish-compose-panel"),
   publishHistoryPanel: document.querySelector("#publish-history-panel"),
+  publishHistorySearchInput: document.querySelector("#publish-history-search-input"),
   publishHistoryList: document.querySelector("#publish-history-list"),
   publishHistoryLoadMoreBar: document.querySelector("#publish-history-load-more-bar"),
   publishHistoryLoadMoreButton: document.querySelector("#publish-history-load-more-button"),
@@ -119,6 +121,12 @@ function bindEvents() {
   elements.publishButton.addEventListener("click", handlePublish);
   elements.logList.addEventListener("click", handleLogListClick);
   elements.publishHistoryList.addEventListener("click", handlePublishHistoryClick);
+  elements.publishHistorySearchInput.addEventListener("input", () => {
+    state.publishHistorySearch = elements.publishHistorySearchInput.value.trim().toLowerCase();
+    // 搜索后从第一页重新展示，避免之前“加载更多”的偏移让结果看起来缺失。
+    state.publishHistoryVisibleCount = 10;
+    renderPublishHistory();
+  });
   elements.publishHistoryLoadMoreButton.addEventListener("click", handlePublishHistoryLoadMore);
 
   elements.publishTabs.querySelectorAll("[data-publish-tab]").forEach((button) => {
@@ -513,11 +521,19 @@ function renderPublishHistory() {
     return;
   }
 
-  const visibleHistory = state.publishHistory.slice(0, state.publishHistoryVisibleCount);
-  const hasMoreHistory = state.publishHistoryVisibleCount < state.publishHistory.length;
+  const filteredHistory = getFilteredPublishHistory();
+
+  if (!filteredHistory.length) {
+    elements.publishHistoryList.innerHTML = '<div class="log-empty publish-history-empty">暂无匹配历史命令</div>';
+    elements.publishHistoryLoadMoreBar.hidden = true;
+    return;
+  }
+
+  const visibleHistory = filteredHistory.slice(0, state.publishHistoryVisibleCount);
+  const hasMoreHistory = state.publishHistoryVisibleCount < filteredHistory.length;
 
   elements.publishHistoryList.innerHTML = visibleHistory
-    .map((item, index) => {
+    .map(({ item, originalIndex }) => {
       const timeText = new Date(item.time).toLocaleString("zh-CN", {
         hour12: false,
       });
@@ -527,8 +543,8 @@ function renderPublishHistory() {
       return `
         <article class="publish-history-item" style="--topic-color:${topicColor}">
           <div class="publish-history-actions">
-            <button type="button" class="publish-history-resend-button" data-history-index="${index}">再次发送</button>
-            <button type="button" class="publish-history-edit-button" data-history-index="${index}">再次编辑</button>
+            <button type="button" class="publish-history-resend-button" data-history-index="${originalIndex}">再次发送</button>
+            <button type="button" class="publish-history-edit-button" data-history-index="${originalIndex}">再次编辑</button>
           </div>
           <div class="publish-history-content">
             <div class="publish-history-meta">
@@ -544,8 +560,29 @@ function renderPublishHistory() {
 
   elements.publishHistoryLoadMoreBar.hidden = !hasMoreHistory;
   elements.publishHistoryLoadMoreButton.textContent = hasMoreHistory
-    ? `下拉加载更多（${Math.min(10, state.publishHistory.length - state.publishHistoryVisibleCount)} 条）`
+    ? `下拉加载更多（${Math.min(10, filteredHistory.length - state.publishHistoryVisibleCount)} 条）`
     : "已加载全部";
+}
+
+function getFilteredPublishHistory() {
+  return state.publishHistory
+    .map((item, originalIndex) => ({ item, originalIndex }))
+    .filter(({ item }) => {
+      if (!state.publishHistorySearch) {
+        return true;
+      }
+
+      // 统一转成小写字符串做模糊匹配，兼容 topic/message 缺失或非字符串的历史数据。
+      const searchableText = [
+        item.topic,
+        item.message,
+        getMessageTypeName(item.messageType),
+      ]
+        .map((value) => String(value ?? "").toLowerCase())
+        .join("\n");
+
+      return searchableText.includes(state.publishHistorySearch);
+    });
 }
 
 function renderLogs() {
@@ -702,9 +739,10 @@ async function handlePublishHistoryClick(event) {
 }
 
 function handlePublishHistoryLoadMore() {
+  const filteredHistoryCount = getFilteredPublishHistory().length;
   state.publishHistoryVisibleCount = Math.min(
     state.publishHistoryVisibleCount + 10,
-    state.publishHistory.length
+    filteredHistoryCount
   );
   renderPublishHistory();
   elements.publishHistoryList.scrollTop = elements.publishHistoryList.scrollHeight;

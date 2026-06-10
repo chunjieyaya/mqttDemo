@@ -819,6 +819,10 @@ body.is-resizing-layout {
   position: relative;
 }
 
+.publish-history-search {
+  margin-bottom: 12px;
+}
+
 .publish-history-list {
   display: flex;
   flex-direction: column;

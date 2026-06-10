@@ -1,5 +1,5 @@
 param(
-    [string]$SourceIcon = "app.ico",
+    [string]$SourceIcon = "build-assets/app.ico",
     [string]$OutputIcon = "build-assets/app-icon.ico"
 )
 

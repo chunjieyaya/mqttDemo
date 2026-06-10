@@ -12,3 +12,14 @@ obj/
 
 # 其他可能存在的临时文件
 *.log
+dist/
+build/
+node_modules/
+
+# 本机运行配置和发布历史，避免把用户名、密码、设备 topic 等推到仓库。
+mqttconfig.json
+mqttpublishhistory.json
+
+# Windows 代码签名证书只能本机保存。
+*.pfx
+*.p12

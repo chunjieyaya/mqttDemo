@@ -1,16 +1,15 @@
 $ErrorActionPreference = "Stop"
 
-$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ClientDir = Join-Path $RootDir "Client"
-$PackageJson = Join-Path $ClientDir "package.json"
+$ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$PackageJson = Join-Path $ProjectDir "package.json"
 $TmpConfig = Join-Path $env:TEMP "mqtt-demo-electron-builder-unsigned.json"
-$IconScript = Join-Path $ClientDir "scripts\\Generate-BuildIcon.ps1"
+$IconScript = Join-Path $ProjectDir "scripts\\Generate-BuildIcon.ps1"
 
 if (-not (Test-Path $PackageJson)) {
   throw "package.json not found: $PackageJson"
 }
 
-Push-Location $ClientDir
+Push-Location $ProjectDir
 try {
   if (-not (Test-Path $IconScript)) {
     throw "icon build script not found: $IconScript"

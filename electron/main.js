@@ -19,14 +19,19 @@ const DEFAULT_CONFIG = {
   subscriptions: [],
 };
 
+const MAX_PUBLISH_HISTORY = 100;
+
 class MqttService {
   constructor() {
     this.client = null;
     this.isConnected = false;
     this.broker = null;
     this.brokerServer = null;
+    this.brokerSockets = new Set();
+    this.serverClients = new Map();
     this.isServerRunning = false;
     this.config = { ...DEFAULT_CONFIG };
+    this.publishHistory = [];
     this.mainWindow = null;
     this.isManualDisconnect = false;
   }
@@ -57,6 +62,44 @@ class MqttService {
     await fsPromises.writeFile(this.getConfigPath(), payload, "utf8");
   }
 
+  async loadPublishHistory() {
+    try {
+      const content = await fsPromises.readFile(this.getPublishHistoryPath(), "utf8");
+      const parsed = JSON.parse(content);
+      const history = Array.isArray(parsed) ? parsed : parsed.history;
+      this.publishHistory = this.normalizePublishHistory(history);
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        this.pushSystemLog(`加载历史发布失败: ${error.message}`);
+      }
+      this.publishHistory = [];
+    }
+  }
+
+  async savePublishHistory() {
+    const payload = JSON.stringify(this.publishHistory.slice(0, MAX_PUBLISH_HISTORY), null, 2);
+    await fsPromises.writeFile(this.getPublishHistoryPath(), payload, "utf8");
+  }
+
+  normalizePublishHistory(history) {
+    if (!Array.isArray(history)) {
+      return [];
+    }
+
+    return history
+      .filter((item) => item && typeof item === "object")
+      .map((item) => ({
+        time: item.time || new Date().toISOString(),
+        topic: String(item.topic || ""),
+        message: String(item.message ?? ""),
+        messageType: Number(item.messageType) || 0,
+        clientId: String(item.clientId || ""),
+        clientIp: String(item.clientIp || ""),
+      }))
+      .filter((item) => item.topic)
+      .slice(0, MAX_PUBLISH_HISTORY);
+  }
+
   async updateConfig(partialConfig) {
     this.config = {
       ...this.config,
@@ -84,6 +127,10 @@ class MqttService {
     return path.join(startupDir, "mqttconfig.json");
   }
 
+  getPublishHistoryPath() {
+    return path.join(path.dirname(this.getConfigPath()), "mqttpublishhistory.json");
+  }
+
   getState() {
     return {
       config: {
@@ -92,9 +139,58 @@ class MqttService {
       },
       isConnected: this.isConnected,
       isServerRunning: this.isServerRunning,
+      serverClientCount: this.serverClients.size,
+      serverClients: this.getServerClientSnapshots(),
+      publishHistory: [...this.publishHistory],
       localIp: getLocalIPv4(),
       configPath: this.getConfigPath(),
     };
+  }
+
+  getServerClientSnapshots() {
+    return [...this.serverClients.values()]
+      .map((item) => ({
+        ...item,
+        durationSeconds: Math.max(0, Math.floor((Date.now() - item.connectedAtMs) / 1000)),
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id, "zh-CN"));
+  }
+
+  createServerClientSnapshot(client) {
+    const subscriptions = client?.subscriptions && typeof client.subscriptions === "object"
+      ? Object.entries(client.subscriptions).map(([topic, subscription]) => ({
+          topic,
+          qos: Number(subscription?.qos ?? 0),
+        }))
+      : [];
+
+    return {
+      id: String(client?.id || "unknown"),
+      remoteAddress: client?.conn?.remoteAddress || "",
+      remotePort: client?.conn?.remotePort || "",
+      clean: Boolean(client?.clean),
+      protocolVersion: client?.version || "",
+      connected: Boolean(client?.connected),
+      connectedAt: new Date().toISOString(),
+      connectedAtMs: Date.now(),
+      subscriptionCount: subscriptions.length,
+      subscriptions,
+    };
+  }
+
+  refreshServerClientSnapshot(client) {
+    const clientId = String(client?.id || "");
+    if (!clientId || !this.serverClients.has(clientId)) {
+      return;
+    }
+
+    const previous = this.serverClients.get(clientId);
+    this.serverClients.set(clientId, {
+      ...this.createServerClientSnapshot(client),
+      connectedAt: previous.connectedAt,
+      connectedAtMs: previous.connectedAtMs,
+    });
+    this.emitState();
   }
 
   emitState() {
@@ -113,17 +209,35 @@ class MqttService {
       topic: "系统",
       message,
       isSent: false,
+      clientId: "系统",
+      clientIp: "系统",
     });
   }
 
-  pushLog({ topic, message, isSent, messageType = 0 }) {
-    this.sendToRenderer("mqtt:log", {
+  pushLog({ topic, message, isSent, messageType = 0, clientId = "", clientIp = "" }) {
+    const logItem = {
       time: new Date().toISOString(),
       topic,
       message,
       isSent,
       messageType,
-    });
+      clientId,
+      clientIp,
+    };
+
+    this.sendToRenderer("mqtt:log", logItem);
+    return logItem;
+  }
+
+  async addPublishHistory(item) {
+    this.publishHistory = this.normalizePublishHistory([item, ...this.publishHistory]);
+    try {
+      await this.savePublishHistory();
+      this.emitState();
+    } catch (error) {
+      // MQTT 消息已经发送成功，历史文件保存失败只记日志，避免把发送结果误判为失败。
+      this.pushSystemLog(`保存历史发布失败: ${error.message}`);
+    }
   }
 
   async connect(connectionConfig) {
@@ -219,6 +333,8 @@ class MqttService {
           topic,
           message: payload.toString("utf8"),
           isSent: false,
+          clientId,
+          clientIp: getLocalIPv4(),
         });
       });
     });
@@ -340,13 +456,16 @@ class MqttService {
       });
     });
 
-    this.pushLog({
+    const logItem = this.pushLog({
       topic,
       message: content,
       isSent: true,
       // 发送日志保留类型，前端“再次发送”才能按原载荷格式复用。
       messageType,
+      clientId: this.client?.options?.clientId || this.config.clientId || "",
+      clientIp: getLocalIPv4(),
     });
+    await this.addPublishHistory(logItem);
   }
 
   async startServer(serverConfig) {
@@ -365,7 +484,13 @@ class MqttService {
     }
 
     const broker = await Aedes.createBroker();
-    const brokerServer = net.createServer(broker.handle);
+    const brokerSockets = new Set();
+    const brokerServer = net.createServer((socket) => {
+      // net.Server.close() 默认会等待已有连接自然断开；这里记录 socket，停止服务时主动销毁，避免按钮卡住。
+      brokerSockets.add(socket);
+      socket.once("close", () => brokerSockets.delete(socket));
+      broker.handle(socket);
+    });
 
     broker.authenticate = (client, username, password, callback) => {
       const expectedUsername = String(this.config.serverUsername || "").trim();
@@ -390,11 +515,28 @@ class MqttService {
     };
 
     broker.on("client", (client) => {
+      this.serverClients.set(String(client?.id || "unknown"), this.createServerClientSnapshot(client));
+      this.emitState();
       this.pushSystemLog(`[服务端] 客户端已连接: ${client?.id || "unknown"}`);
     });
 
     broker.on("clientDisconnect", (client) => {
-      this.pushSystemLog(`[服务端] 客户端已断开: ${client?.id || "unknown"}`);
+      this.serverClients.delete(String(client?.id || "unknown"));
+      this.emitState();
+      this.pushSystemLog(`[服务端] 设备已断开连接: ${client?.id || "unknown"}`);
+    });
+
+    broker.on("subscribe", (_subscriptions, client) => {
+      this.refreshServerClientSnapshot(client);
+    });
+
+    broker.on("unsubscribe", (_unsubscriptions, client) => {
+      this.refreshServerClientSnapshot(client);
+    });
+
+    broker.on("clientError", (client, error) => {
+      // 有些设备异常掉线会先触发 clientError，再触发 clientDisconnect；这里补充原因，方便在日志区域排查断连问题。
+      this.pushSystemLog(`[服务端] 设备连接异常: ${client?.id || "unknown"}${error?.message ? `，原因: ${error.message}` : ""}`);
     });
 
     broker.on("publish", (packet, client) => {
@@ -406,6 +548,8 @@ class MqttService {
         topic: packet.topic,
         message: packet.payload ? packet.payload.toString("utf8") : "",
         isSent: false,
+        clientId: client.id || "",
+        clientIp: normalizeIpAddress(client.conn?.remoteAddress || ""),
       });
     });
 
@@ -436,6 +580,7 @@ class MqttService {
 
     this.broker = broker;
     this.brokerServer = brokerServer;
+    this.brokerSockets = brokerSockets;
     this.isServerRunning = true;
     this.emitState();
     this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}${this.config.serverUsername || this.config.serverPassword ? "，已启用用户名密码认证" : ""}`);
@@ -445,14 +590,25 @@ class MqttService {
   async stopServer() {
     const currentServer = this.brokerServer;
     const currentBroker = this.broker;
+    const currentSockets = this.brokerSockets;
 
     this.brokerServer = null;
     this.broker = null;
+    this.brokerSockets = new Set();
+    this.serverClients.clear();
 
     if (!currentServer || !currentBroker) {
       this.isServerRunning = false;
       this.emitState();
       return this.getState();
+    }
+
+    this.isServerRunning = false;
+    this.emitState();
+
+    // 先断开已有设备连接，否则 close() 会一直等设备主动断开，按钮无法做到“立即停止”。
+    for (const socket of currentSockets) {
+      socket.destroy();
     }
 
     await new Promise((resolve) => {
@@ -502,6 +658,20 @@ function getLocalIPv4() {
   return "未找到";
 }
 
+function normalizeIpAddress(address) {
+  const value = String(address || "").trim();
+  if (!value) {
+    return "";
+  }
+
+  // Node 的 TCP socket 在 IPv6 栈下常把 IPv4 显示成 ::ffff:192.168.x.x，这里转成更直观的 IPv4。
+  if (value.startsWith("::ffff:")) {
+    return value.slice("::ffff:".length);
+  }
+
+  return value;
+}
+
 function getAppIconPath() {
   // 打包图标统一使用 build-assets/app-icon.ico。
   // 之前窗口图标指向 app.ico，但 package.json 的 files 没有把 app.ico 打进 asar，
@@ -512,6 +682,7 @@ function getAppIconPath() {
 const mqttService = new MqttService();
 
 function createMainWindow() {
+  let canCloseAfterServerStopped = false;
   const mainWindow = new BrowserWindow({
     width: 1440,
     height: 1190,
@@ -533,6 +704,26 @@ function createMainWindow() {
 
   mainWindow.loadFile(htmlPath).catch(error => {
     console.error("Failed to load HTML:", error);
+  });
+
+  mainWindow.on("close", async (event) => {
+    if (canCloseAfterServerStopped) {
+      return;
+    }
+
+    event.preventDefault();
+
+    try {
+      // 关闭窗体前先停止内置 MQTT 服务端，避免窗口关了但端口和设备连接还残留。
+      await mqttService.stopServer();
+    } catch (error) {
+      console.error("Failed to stop MQTT server before window close:", error);
+    } finally {
+      canCloseAfterServerStopped = true;
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.close();
+      }
+    }
   });
 
   // 默认以普通窗口居中显示，避免启动后直接全屏。
@@ -585,6 +776,7 @@ function registerIpcHandlers() {
 
 app.whenReady().then(async () => {
   await mqttService.loadConfig();
+  await mqttService.loadPublishHistory();
   registerIpcHandlers();
   createMainWindow();
 

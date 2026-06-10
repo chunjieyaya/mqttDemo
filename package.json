@@ -9,7 +9,7 @@
     "dev": "electron .",
     "build": "electron-builder",
     "prebuild:win": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
-    "build:win": "powershell -ExecutionPolicy Bypass -File ..\\build-windows.ps1",
+    "build:win": "powershell -ExecutionPolicy Bypass -File .\\build-windows.ps1",
     "prebuild:win:signed": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
     "build:win:signed": "node .\\scripts\\Check-WindowsSigning.js && electron-builder --win --x64 -c.forceCodeSigning=true",
     "icon:build": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
@@ -46,7 +46,7 @@
       ],
       "icon": "build-assets/app-icon.ico",
       "signtoolOptions": {
-        "certificateFile": "D:\\tmp\\mqttDemo\\Client\\mqtttest.pfx"
+        "certificateFile": "mqtttest.pfx"
       }
     },
     "nsis": {

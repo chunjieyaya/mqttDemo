@@ -94,7 +94,15 @@
             <div style="display: flex; flex-direction: column; align-items: left;">
               <button id="server-toggle-button" class="secondary-button">启动服务器</button>
               <p id="server-status-text" class="muted-text"></p>
+              <button id="server-client-count-button" class="server-client-count-button" type="button">
+                当前客户端连接数：0
+              </button>
             </div>
+          </div>
+
+          <div id="server-client-panel" class="server-client-panel" hidden>
+            <div id="server-client-list" class="server-client-list"></div>
+            <div id="server-client-detail" class="server-client-detail" hidden></div>
           </div>
         </div>
       </section>
@@ -113,6 +121,8 @@
         <div id="subscription-list" class="subscription-list"></div>
       </section>
     </aside>
+
+    <div id="layout-resizer" class="layout-resizer" role="separator" aria-label="调整左右面板宽度" tabindex="0"></div>
 
     <main class="content">
 
@@ -153,33 +163,49 @@
           <span class="muted-text">QoS 1</span>
         </div>
 
-        <div class="grid-two">
-          <label class="field">
-            <span>主题</span>
-            <input id="publish-topic-input" type="text" list="subscription-options" placeholder="输入或复用订阅主题" />
-            <datalist id="subscription-options"></datalist>
-          </label>
-
-          <label class="field">
-            <span>数据类型</span>
-            <select id="publish-type-select">
-              <option value="0">UTF-8 文本</option>
-              <option value="1" selected>JSON 文本</option>
-              <option value="2">原始字符串</option>
-              <option value="3">Base64</option>
-              <option value="4">十六进制</option>
-            </select>
-          </label>
+        <div class="publish-tabs" id="publish-tabs">
+          <button type="button" class="publish-tab active" data-publish-tab="compose">消息发布</button>
+          <button type="button" class="publish-tab" data-publish-tab="history">历史发布</button>
         </div>
 
-        <label class="field">
-          <span>消息内容</span>
-          <textarea id="publish-message-input" rows="5" placeholder="输入要发送的内容"></textarea>
-        </label>
+        <div id="publish-compose-panel" class="publish-tab-panel active">
+          <div class="grid-two">
+            <label class="field">
+              <span>主题</span>
+              <input id="publish-topic-input" type="text" list="subscription-options" placeholder="输入或复用订阅主题" />
+              <datalist id="subscription-options"></datalist>
+            </label>
 
-        <div class="action-row">
-          <button id="publish-button" class="primary-button">发送消息</button>
-          <p id="publish-hint" class="muted-text">Base64 和十六进制会在主进程转换为二进制载荷。</p>
+            <label class="field">
+              <span>数据类型</span>
+              <select id="publish-type-select">
+                <option value="0">UTF-8 文本</option>
+                <option value="1" selected>JSON 文本</option>
+                <option value="2">原始字符串</option>
+                <option value="3">Base64</option>
+                <option value="4">十六进制</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>消息内容</span>
+            <textarea id="publish-message-input" rows="5" placeholder="输入要发送的内容"></textarea>
+          </label>
+
+          <div class="action-row">
+            <button id="publish-button" class="primary-button">发送消息</button>
+            <p id="publish-hint" class="muted-text">Base64 和十六进制会在主进程转换为二进制载荷。</p>
+          </div>
+        </div>
+
+        <div id="publish-history-panel" class="publish-tab-panel">
+          <div id="publish-history-list" class="publish-history-list"></div>
+          <div id="publish-history-load-more-bar" class="publish-history-load-more-bar" hidden>
+            <button id="publish-history-load-more-button" class="publish-history-load-more-button" type="button">
+              下拉加载更多
+            </button>
+          </div>
         </div>
       </section>
     </main>

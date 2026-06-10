@@ -681,8 +681,138 @@ function getAppIconPath() {
 
 const mqttService = new MqttService();
 
+function getLoadingHtml() {
+  return `
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at top left, rgba(240, 195, 126, 0.4), transparent 34%),
+        radial-gradient(circle at 85% 15%, rgba(155, 96, 56, 0.24), transparent 30%),
+        linear-gradient(180deg, #f8f2e8 0%, #f1e5d3 100%);
+      color: #1e160f;
+      font-family: "Bahnschrift", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+    }
+
+    .loading {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      text-align: center;
+    }
+
+    .spinner {
+      position: relative;
+      width: 68px;
+      height: 68px;
+    }
+
+    .spinner::before,
+    .spinner::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 4px solid transparent;
+      border-top-color: #a54b24;
+      border-right-color: #7d2f12;
+      animation: spin 0.9s linear infinite;
+    }
+
+    .spinner::after {
+      inset: 10px;
+      border-top-color: #256d48;
+      border-right-color: #a54b24;
+      animation-duration: 1.25s;
+      animation-direction: reverse;
+    }
+
+    .title {
+      margin: 6px 0 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: #75614f;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="loading">
+    <div class="spinner" aria-hidden="true"></div>
+    <p class="title">Test MQTT Client</p>
+    <p class="subtitle">正在加载，请稍候...</p>
+  </main>
+</body>
+</html>`;
+}
+
+function createLoadingWindow() {
+  const loadingWindow = new BrowserWindow({
+    width: 420,
+    height: 260,
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    frame: false,
+    skipTaskbar: true,
+    backgroundColor: "#f8f2e8",
+    icon: getAppIconPath(),
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  loadingWindow.setMenuBarVisibility(false);
+  loadingWindow.once("ready-to-show", () => {
+    if (!loadingWindow.isDestroyed()) {
+      loadingWindow.center();
+      loadingWindow.show();
+    }
+  });
+
+  loadingWindow.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(getLoadingHtml())}`).catch((error) => {
+    console.error("Failed to load loading window:", error);
+  });
+
+  return loadingWindow;
+}
+
 function createMainWindow() {
   let canCloseAfterServerStopped = false;
+  const loadingWindow = createLoadingWindow();
   const mainWindow = new BrowserWindow({
     width: 1440,
     height: 1190,
@@ -690,7 +820,7 @@ function createMainWindow() {
     minHeight: 1190,
     backgroundColor: "#f4efe7",
     icon: getAppIconPath(),
-    show: false, // 先不显示，等待 ready-to-show
+    show: false, // 先隐藏，等页面加载完成后显示
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -703,17 +833,37 @@ function createMainWindow() {
 
   const htmlPath = path.resolve(__dirname, "..", "src", "index.html");
 
-  // 页面加载完成后显示窗口
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+  const showMainWindow = () => {
+    if (mainWindow.isDestroyed()) {
+      return;
+    }
+
     mainWindow.center();
-  });
+    mainWindow.show();
+    if (loadingWindow && !loadingWindow.isDestroyed()) {
+      loadingWindow.close();
+    }
+  };
+
+  const handleRendererReady = (event) => {
+    if (event.sender !== mainWindow.webContents) {
+      return;
+    }
+
+    ipcMain.removeListener("app:renderer-ready", handleRendererReady);
+    showMainWindow();
+  };
+
+  // loading 是独立窗口，主窗口在 renderer 完成首屏初始化后再显示，避免启动时出现空白窗体。
+  ipcMain.on("app:renderer-ready", handleRendererReady);
 
   mainWindow.loadFile(htmlPath).catch(error => {
     console.error("Failed to load HTML:", error);
   });
 
   mainWindow.on("close", async (event) => {
+    ipcMain.removeListener("app:renderer-ready", handleRendererReady);
+
     if (canCloseAfterServerStopped) {
       return;
     }
@@ -727,6 +877,9 @@ function createMainWindow() {
       console.error("Failed to stop MQTT server before window close:", error);
     } finally {
       canCloseAfterServerStopped = true;
+      if (loadingWindow && !loadingWindow.isDestroyed()) {
+        loadingWindow.close();
+      }
       if (!mainWindow.isDestroyed()) {
         mainWindow.close();
       }

@@ -31,6 +31,10 @@
           <span class="tool-nav-icon">CV</span>
           <span>进制转换</span>
         </button>
+        <button type="button" class="tool-nav-item" data-tool="lan">
+          <span class="tool-nav-icon">LN</span>
+          <span>局域网扫描</span>
+        </button>
       </nav>
     </aside>
 
@@ -265,10 +269,13 @@
               <textarea id="json-raw-input" spellcheck="false" placeholder='例如：{"name":"mqtt","enabled":true}'></textarea>
             </label>
 
-            <label class="json-editor-column">
+            <div class="json-editor-column">
               <span>格式化 JSON</span>
-              <textarea id="json-formatted-output" spellcheck="false" readonly></textarea>
-            </label>
+              <div id="json-tree-wrapper" class="json-tree-wrapper">
+                <button id="copy-json-button" class="json-copy-button" type="button">复制</button>
+                <div id="json-tree-output" class="json-tree-output" aria-label="格式化 JSON 树"></div>
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -323,6 +330,81 @@
                 <span>XOR 校验结果</span>
                 <textarea id="xor-result-output" rows="2" readonly></textarea>
               </label>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="tool-view" data-tool-view="lan">
+        <section class="lan-scan-panel">
+          <div class="lan-scan-header">
+            <div>
+              <h2>局域网扫描器</h2>
+              <p id="lan-scan-summary" class="muted-text">输入 IP 段后开始扫描，结果会自动保存。</p>
+            </div>
+            <span class="lan-shortcut" style="display: none;">Ctrl + Shift + Q</span>
+          </div>
+
+          <div class="lan-scan-form">
+            <label class="field lan-range-field">
+              <span>IP 段</span>
+              <input id="lan-ip-range-input" type="text" placeholder="例如：10.0.3.1-10.0.3.254" />
+            </label>
+            <button id="lan-start-scan-button" class="primary-button" type="button">开始扫描</button>
+          </div>
+
+          <div class="lan-stat-grid">
+            <div class="lan-stat-card">
+              <span>全部设备</span>
+              <strong id="lan-total-count">0</strong>
+            </div>
+            <div class="lan-stat-card">
+              <span>新设备</span>
+              <strong id="lan-new-count">0</strong>
+            </div>
+            <div class="lan-stat-card">
+              <span>打印机</span>
+              <strong id="lan-printer-count">0</strong>
+            </div>
+            <div class="lan-stat-card">
+              <span>摄像头</span>
+              <strong id="lan-camera-count">0</strong>
+            </div>
+            <div class="lan-stat-card lan-progress-card">
+              <span>扫描进度</span>
+              <strong id="lan-progress-text">0%</strong>
+            </div>
+          </div>
+
+          <div class="lan-list-panel">
+            <div class="lan-list-toolbar">
+              <div>
+                <h3>扫描列表</h3>
+                <p class="muted-text">右侧设备行可复制信息，主机名前绿色圆点表示这台设备是本次相对历史记录新发现的设备。</p>
+              </div>
+              <div class="lan-list-controls">
+                <input id="lan-search-input" type="search" placeholder="搜索主机名 / IP / MAC" />
+                <div class="lan-filter-tabs" id="lan-filter-tabs">
+                  <button type="button" class="lan-filter-tab active" data-lan-filter="all">全部</button>
+                  <button type="button" class="lan-filter-tab" data-lan-filter="new">新设备</button>
+                  <button type="button" class="lan-filter-tab" data-lan-filter="printer">打印机</button>
+                  <button type="button" class="lan-filter-tab" data-lan-filter="camera">摄像头</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="lan-table-wrap">
+              <table class="lan-table">
+                <thead>
+                  <tr>
+                    <th>主机名</th>
+                    <th>设备类型</th>
+                    <th>IP 地址</th>
+                    <th>MAC 地址</th>
+                  </tr>
+                </thead>
+                <tbody id="lan-device-table-body"></tbody>
+              </table>
             </div>
           </div>
         </section>

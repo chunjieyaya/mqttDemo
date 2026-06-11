@@ -19,6 +19,18 @@ const state = {
   publishHistoryVisibleCount: 10,
   publishHistorySearch: "",
   activeTool: "mqtt",
+  formattedJsonText: "",
+  lanScan: {
+    ipRange: "",
+    devices: [],
+    scannedAt: "",
+    total: 0,
+    completed: 0,
+    percent: 0,
+    isScanning: false,
+    filter: "all",
+    search: "",
+  },
 };
 
 const elements = {
@@ -73,6 +85,17 @@ const elements = {
   publishFavoritesList: document.querySelector("#publish-favorites-list"),
   toast: document.querySelector("#toast"),
   subscriptionOptions: document.querySelector("#subscription-options"),
+  lanIpRangeInput: document.querySelector("#lan-ip-range-input"),
+  lanStartScanButton: document.querySelector("#lan-start-scan-button"),
+  lanScanSummary: document.querySelector("#lan-scan-summary"),
+  lanTotalCount: document.querySelector("#lan-total-count"),
+  lanNewCount: document.querySelector("#lan-new-count"),
+  lanPrinterCount: document.querySelector("#lan-printer-count"),
+  lanCameraCount: document.querySelector("#lan-camera-count"),
+  lanProgressText: document.querySelector("#lan-progress-text"),
+  lanSearchInput: document.querySelector("#lan-search-input"),
+  lanFilterTabs: document.querySelector("#lan-filter-tabs"),
+  lanDeviceTableBody: document.querySelector("#lan-device-table-body"),
 };
 
 // 进制转换工具元素（延迟初始化）
@@ -102,9 +125,10 @@ let jsonToolElements = {};
 function initJsonToolElements() {
   Object.assign(jsonToolElements, {
     rawInput: document.querySelector("#json-raw-input"),
-    formattedOutput: document.querySelector("#json-formatted-output"),
+    treeOutput: document.querySelector("#json-tree-output"),
     status: document.querySelector("#json-format-status"),
     exportButton: document.querySelector("#export-json-button"),
+    copyButton: document.querySelector("#copy-json-button"),
   });
 }
 
@@ -118,6 +142,7 @@ const MAX_SIDEBAR_WIDTH = 620;
 
 function bindEvents() {
   bindLayoutResizeEvents();
+  document.addEventListener("keydown", handleGlobalShortcuts);
   elements.toolNav.addEventListener("click", handleToolNavClick);
   elements.connectButton.addEventListener("click", handleConnectToggle);
   elements.serverToggleButton.addEventListener("click", handleServerToggle);
@@ -177,12 +202,53 @@ function bindEvents() {
 
   elements.publishFavoritesList.addEventListener("click", handlePublishFavoritesClick);
 
+  elements.lanStartScanButton.addEventListener("click", handleLanScanStart);
+  elements.lanSearchInput.addEventListener("input", () => {
+    state.lanScan.search = elements.lanSearchInput.value.trim();
+    renderLanScan();
+  });
+  elements.lanFilterTabs.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-lan-filter]");
+    if (!button) {
+      return;
+    }
+
+    state.lanScan.filter = button.dataset.lanFilter || "all";
+    renderLanScan();
+  });
+  elements.lanIpRangeInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      handleLanScanStart();
+    }
+  });
+  elements.lanDeviceTableBody.addEventListener("dblclick", async (event) => {
+    const row = event.target.closest("[data-lan-device]");
+    if (!row) {
+      return;
+    }
+
+    try {
+      await copyTextToClipboard(row.dataset.lanDevice || "");
+      showToast("设备信息已复制");
+    } catch {
+      showToast("复制设备信息失败", true);
+    }
+  });
+
   initJsonToolElements();
   if (jsonToolElements.rawInput) {
     jsonToolElements.rawInput.addEventListener("input", handleJsonFormatInput);
   }
+  if (jsonToolElements.treeOutput) {
+    renderJsonTreeEmpty();
+    jsonToolElements.treeOutput.addEventListener("click", handleJsonTreeClick);
+  }
   if (jsonToolElements.exportButton) {
     jsonToolElements.exportButton.addEventListener("click", handleJsonExport);
+  }
+  if (jsonToolElements.copyButton) {
+    jsonToolElements.copyButton.addEventListener("click", handleJsonCopy);
   }
 
   // 初始化进制转换工具元素并绑定事件
@@ -290,6 +356,15 @@ function handleToolNavClick(event) {
   renderActiveTool();
 }
 
+function handleGlobalShortcuts(event) {
+  if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "q") {
+    event.preventDefault();
+    state.activeTool = "lan";
+    renderActiveTool();
+    elements.lanIpRangeInput?.focus();
+  }
+}
+
 function stopLayoutResize() {
   isResizingLayout = false;
   elements.layoutResizer.classList.remove("dragging");
@@ -331,7 +406,6 @@ function clampSidebarWidth(width) {
 
 async function bootstrap() {
   bindEvents();
-  loadFavorites();
 
   window.mqttApi.onStateChange((payload) => {
     applyState(payload);
@@ -341,6 +415,17 @@ async function bootstrap() {
   window.mqttApi.onLog((payload) => {
     state.logs.unshift(payload);
     renderLogs();
+  });
+
+  window.mqttApi.onLanScanProgress?.((payload) => {
+    applyLanScanPayload(payload);
+    renderLanScan();
+  });
+
+  window.mqttApi.onLanScanDone?.((payload) => {
+    applyLanScanPayload(payload);
+    renderLanScan();
+    showToast(`扫描完成，发现 ${state.lanScan.devices.length} 台设备`);
   });
 
   const initialState = await window.mqttApi.getInitialState();
@@ -358,6 +443,7 @@ function applyState(nextState) {
   state.serverClients = Array.isArray(nextState.serverClients) ? nextState.serverClients : [];
   state.serverClientCount = Number(nextState.serverClientCount ?? state.serverClients.length) || 0;
   state.publishHistory = Array.isArray(nextState.publishHistory) ? nextState.publishHistory : [];
+  state.favorites = Array.isArray(nextState.favorites) ? nextState.favorites : [];
   state.publishHistoryVisibleCount = Math.min(
     Math.max(state.publishHistoryVisibleCount, 10),
     Math.max(state.publishHistory.length, 10)
@@ -368,6 +454,7 @@ function applyState(nextState) {
   state.localIp = nextState.localIp || "未找到";
   state.configPath = nextState.configPath || "";
   state.subscriptions = [...(nextState.config?.subscriptions || [])];
+  applyLanScanPayload(nextState.lanScan || {});
   const clientId = nextState.config?.clientId || createDefaultClientId();
 
   elements.serverInput.value = nextState.config?.server || "";
@@ -390,6 +477,7 @@ function renderAll() {
   renderPublishTopics();
   renderPublishTabs();
   renderLogs();
+  renderLanScan();
 }
 
 function renderActiveTool() {
@@ -1094,23 +1182,11 @@ function editFavoriteNoteByIndex(favoriteIndex) {
   }
 }
 
-function saveFavorites() {
+async function saveFavorites() {
   try {
-    localStorage.setItem("mqttDemo.favorites", JSON.stringify(state.favorites));
+    await window.mqttApi.saveFavorites(state.favorites);
   } catch (error) {
     showToast("保存收藏失败", true);
-  }
-}
-
-function loadFavorites() {
-  try {
-    const saved = localStorage.getItem("mqttDemo.favorites");
-    if (saved) {
-      state.favorites = JSON.parse(saved);
-    }
-  } catch (error) {
-    console.error("加载收藏失败:", error);
-    state.favorites = [];
   }
 }
 
@@ -1452,27 +1528,194 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+function applyLanScanPayload(payload) {
+  if (!payload || typeof payload !== "object") {
+    return;
+  }
+
+  state.lanScan = {
+    ...state.lanScan,
+    ipRange: String(payload.ipRange ?? state.lanScan.ipRange ?? ""),
+    scannedAt: String(payload.scannedAt ?? state.lanScan.scannedAt ?? ""),
+    devices: Array.isArray(payload.devices) ? payload.devices.map(normalizeLanDevice) : state.lanScan.devices,
+    total: Number(payload.total ?? state.lanScan.total) || 0,
+    completed: Number(payload.completed ?? state.lanScan.completed) || 0,
+    percent: Number(payload.percent ?? state.lanScan.percent) || 0,
+    isScanning: Boolean(payload.isScanning),
+  };
+}
+
+function normalizeLanDevice(device) {
+  return {
+    hostname: String(device?.hostname || "未解析"),
+    type: String(device?.type || "未知设备"),
+    ip: String(device?.ip || ""),
+    mac: String(device?.mac || ""),
+    isNew: Boolean(device?.isNew),
+    discoveredAt: String(device?.discoveredAt || ""),
+  };
+}
+
+async function handleLanScanStart() {
+  const ipRange = elements.lanIpRangeInput.value.trim();
+  if (!ipRange) {
+    showToast("请输入 IP 段", true);
+    return;
+  }
+
+  try {
+    state.lanScan = {
+      ...state.lanScan,
+      ipRange,
+      devices: [],
+      total: 0,
+      completed: 0,
+      percent: 0,
+      isScanning: true,
+    };
+    renderLanScan();
+    await window.mqttApi.startLanScan(ipRange);
+  } catch (error) {
+    state.lanScan.isScanning = false;
+    renderLanScan();
+    showToast(error.message || "局域网扫描失败", true);
+  }
+}
+
+function renderLanScan() {
+  if (!elements.lanDeviceTableBody) {
+    return;
+  }
+
+  if (state.lanScan.ipRange && elements.lanIpRangeInput.value !== state.lanScan.ipRange) {
+    elements.lanIpRangeInput.value = state.lanScan.ipRange;
+  } else if (!elements.lanIpRangeInput.value && state.localIp && state.localIp !== "未找到") {
+    elements.lanIpRangeInput.value = getDefaultLanRange(state.localIp);
+  }
+
+  const devices = state.lanScan.devices;
+  const filteredDevices = getFilteredLanDevices();
+  const newCount = devices.filter((device) => device.isNew).length;
+  const printerCount = devices.filter((device) => device.type === "打印机").length;
+  const cameraCount = devices.filter((device) => device.type === "摄像头").length;
+
+  elements.lanTotalCount.textContent = String(devices.length);
+  elements.lanNewCount.textContent = String(newCount);
+  elements.lanPrinterCount.textContent = String(printerCount);
+  elements.lanCameraCount.textContent = String(cameraCount);
+  elements.lanProgressText.textContent = `${Math.min(100, Math.max(0, state.lanScan.percent || 0))}%`;
+  elements.lanStartScanButton.disabled = state.lanScan.isScanning;
+  elements.lanStartScanButton.textContent = state.lanScan.isScanning ? "扫描中..." : "开始扫描";
+  elements.lanScanSummary.textContent = getLanScanSummaryText();
+
+  elements.lanFilterTabs.querySelectorAll("[data-lan-filter]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.lanFilter === state.lanScan.filter);
+  });
+
+  if (!filteredDevices.length) {
+    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="4">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
+    return;
+  }
+
+  elements.lanDeviceTableBody.innerHTML = filteredDevices.map((device) => `
+    <tr title="双击复制设备信息" data-lan-device="${escapeHtml(serializeLanDevice(device))}">
+      <td>
+        <span class="lan-host-cell">${device.isNew ? '<span class="lan-new-dot"></span>' : ""}<span>${escapeHtml(device.hostname)}</span></span>
+      </td>
+      <td>${escapeHtml(device.type)}</td>
+      <td>${escapeHtml(device.ip)}</td>
+      <td>${escapeHtml(device.mac || "未知")}</td>
+    </tr>
+  `).join("");
+}
+
+function getLanScanSummaryText() {
+  if (state.lanScan.isScanning) {
+    return `正在扫描 ${state.lanScan.ipRange || "当前网段"}，进度 ${state.lanScan.completed}/${state.lanScan.total || "?"}。`;
+  }
+
+  if (state.lanScan.scannedAt) {
+    return `已加载上次扫描结果，${formatDateTime(state.lanScan.scannedAt)} 发现 ${state.lanScan.devices.length} 台设备。`;
+  }
+
+  return "输入 IP 段后开始扫描，结果会自动保存。";
+}
+
+function getFilteredLanDevices() {
+  const search = state.lanScan.search.toLowerCase();
+  return state.lanScan.devices.filter((device) => {
+    const matchesFilter =
+      state.lanScan.filter === "all" ||
+      (state.lanScan.filter === "new" && device.isNew) ||
+      (state.lanScan.filter === "printer" && device.type === "打印机") ||
+      (state.lanScan.filter === "camera" && device.type === "摄像头");
+
+    if (!matchesFilter) {
+      return false;
+    }
+
+    if (!search) {
+      return true;
+    }
+
+    return `${device.hostname} ${device.ip} ${device.mac} ${device.type}`.toLowerCase().includes(search);
+  });
+}
+
+function getDefaultLanRange(localIp) {
+  const parts = String(localIp).split(".");
+  if (parts.length !== 4) {
+    return "";
+  }
+
+  return `${parts.slice(0, 3).join(".")}.1-${parts.slice(0, 3).join(".")}.254`;
+}
+
+function serializeLanDevice(device) {
+  return `${device.hostname} ${device.type} ${device.ip} ${device.mac || ""}`.trim();
+}
+
 function handleJsonFormatInput() {
   const rawText = jsonToolElements.rawInput.value.trim();
   if (!rawText) {
-    jsonToolElements.formattedOutput.value = "";
+    state.formattedJsonText = "";
+    renderJsonTreeEmpty();
     jsonToolElements.status.textContent = "左侧输入原始 JSON，右侧实时显示格式化结果。";
     return;
   }
 
   try {
     const parsed = JSON.parse(rawText);
-    jsonToolElements.formattedOutput.value = JSON.stringify(parsed, null, 2);
+    state.formattedJsonText = JSON.stringify(parsed, null, 2);
+    jsonToolElements.treeOutput.innerHTML = renderJsonTreeNode(parsed, "");
     jsonToolElements.status.textContent = "格式化成功，可以点击右上角导出。";
   } catch (error) {
     // 输入不合法时清空右侧，避免导出到上一份已经过期的格式化结果。
-    jsonToolElements.formattedOutput.value = "";
+    state.formattedJsonText = "";
+    renderJsonTreeEmpty();
     jsonToolElements.status.textContent = `JSON 解析失败：${error.message}`;
   }
 }
 
+function handleJsonTreeClick(event) {
+  const toggleButton = event.target.closest(".json-tree-toggle");
+  if (!toggleButton) {
+    return;
+  }
+
+  const node = toggleButton.closest(".json-tree-node");
+  if (!node) {
+    return;
+  }
+
+  const isCollapsed = node.classList.toggle("collapsed");
+  toggleButton.textContent = isCollapsed ? "▶" : "▼";
+  toggleButton.setAttribute("aria-label", isCollapsed ? "展开节点" : "折叠节点");
+  toggleButton.setAttribute("aria-expanded", String(!isCollapsed));
+}
+
 function handleJsonExport() {
-  const formattedText = jsonToolElements.formattedOutput.value;
+  const formattedText = state.formattedJsonText;
   if (!formattedText.trim()) {
     showToast("没有可导出的格式化 JSON", true);
     return;
@@ -1499,6 +1742,42 @@ function handleJsonExport() {
   showToast("JSON 已导出");
 }
 
+async function handleJsonCopy() {
+  if (!state.formattedJsonText.trim()) {
+    showToast("没有可复制的格式化 JSON", true);
+    return;
+  }
+
+  try {
+    await copyTextToClipboard(state.formattedJsonText);
+    showToast("JSON 已复制");
+  } catch (error) {
+    showToast("复制失败，请手动选择内容", true);
+  }
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  // Electron 的 file 页面在部分配置下可能没有 navigator.clipboard，保留旧 API 兜底。
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "readonly");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  document.body.appendChild(textarea);
+  textarea.select();
+
+  try {
+    document.execCommand("copy");
+  } finally {
+    textarea.remove();
+  }
+}
+
 function createJsonExportFileName() {
   const timestamp = new Date()
     .toISOString()
@@ -1506,6 +1785,71 @@ function createJsonExportFileName() {
     .replace(/\.\d{3}Z$/, "");
 
   return `formatted-json-${timestamp}.json`;
+}
+
+function renderJsonTreeEmpty() {
+  jsonToolElements.treeOutput.innerHTML = '<div class="json-tree-empty">暂无格式化结果</div>';
+}
+
+function renderJsonTreeNode(value, keyText = "", trailingComma = false) {
+  if (Array.isArray(value)) {
+    return renderJsonTreeContainer(value, keyText, "[", "]", trailingComma);
+  }
+
+  if (value && typeof value === "object") {
+    return renderJsonTreeContainer(value, keyText, "{", "}", trailingComma);
+  }
+
+  return `<div class="json-tree-row"><span class="json-tree-spacer"></span>${renderJsonTreeKey(keyText)}${renderJsonPrimitive(value)}${trailingComma ? "," : ""}</div>`;
+}
+
+function renderJsonTreeContainer(value, keyText, openToken, closeToken, trailingComma) {
+  const entries = Array.isArray(value)
+    ? value.map((item, index) => [String(index), item])
+    : Object.entries(value);
+
+  const childrenHtml = entries.map((entry, index) => {
+    const [childKey, childValue] = entry;
+    const childKeyText = Array.isArray(value) ? "" : childKey;
+    return renderJsonTreeNode(childValue, childKeyText, index < entries.length - 1);
+  }).join("");
+
+  return [
+    '<div class="json-tree-node">',
+    '<div class="json-tree-row">',
+    '<button type="button" class="json-tree-toggle" aria-label="折叠节点" aria-expanded="true">▼</button>',
+    renderJsonTreeKey(keyText),
+    `<span>${openToken}</span>`,
+    `<span class="json-tree-collapsed-close">${closeToken}${trailingComma ? "," : ""}</span>`,
+    "</div>",
+    `<div class="json-tree-children">${childrenHtml}</div>`,
+    `<div class="json-tree-close">${closeToken}${trailingComma ? "," : ""}</div>`,
+    "</div>",
+  ].join("");
+}
+
+function renderJsonTreeKey(keyText) {
+  if (!keyText) {
+    return "";
+  }
+
+  return `<span class="json-tree-key">"${escapeHtml(keyText)}"</span><span>: </span>`;
+}
+
+function renderJsonPrimitive(value) {
+  if (typeof value === "string") {
+    return `<span class="json-tree-string">"${escapeHtml(value)}"</span>`;
+  }
+
+  if (typeof value === "number") {
+    return `<span class="json-tree-number">${escapeHtml(String(value))}</span>`;
+  }
+
+  if (typeof value === "boolean") {
+    return `<span class="json-tree-boolean">${value}</span>`;
+  }
+
+  return '<span class="json-tree-null">null</span>';
 }
 
 // 进制转换工具函数

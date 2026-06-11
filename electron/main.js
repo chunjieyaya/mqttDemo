@@ -4,6 +4,8 @@ const fs = require("fs");
 const fsPromises = require("fs/promises");
 const os = require("os");
 const net = require("net");
+const dns = require("dns").promises;
+const { execFile } = require("child_process");
 const { Aedes } = require("aedes");
 const mqtt = require("mqtt");
 
@@ -20,6 +22,9 @@ const DEFAULT_CONFIG = {
 };
 
 const MAX_PUBLISH_HISTORY = 100;
+const MAX_LAN_SCAN_HOSTS = 512;
+const LAN_SCAN_CONCURRENCY = 48;
+const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
 
 class MqttService {
   constructor() {
@@ -32,8 +37,15 @@ class MqttService {
     this.isServerRunning = false;
     this.config = { ...DEFAULT_CONFIG };
     this.publishHistory = [];
+    this.favorites = [];
+    this.lanScanState = {
+      ipRange: "",
+      devices: [],
+      scannedAt: "",
+    };
     this.mainWindow = null;
     this.isManualDisconnect = false;
+    this.activeLanScan = null;
   }
 
   setMainWindow(mainWindow) {
@@ -76,9 +88,53 @@ class MqttService {
     }
   }
 
+  async loadLanScanHistory() {
+    try {
+      const content = await fsPromises.readFile(this.getLanScanHistoryPath(), "utf8");
+      const parsed = JSON.parse(content);
+      this.lanScanState = {
+        ipRange: String(parsed.ipRange || ""),
+        scannedAt: String(parsed.scannedAt || ""),
+        devices: normalizeLanScanDevices(parsed.devices),
+      };
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        this.pushSystemLog(`加载局域网扫描结果失败: ${error.message}`);
+      }
+      this.lanScanState = {
+        ipRange: "",
+        scannedAt: "",
+        devices: [],
+      };
+    }
+  }
+
   async savePublishHistory() {
     const payload = JSON.stringify(this.publishHistory.slice(0, MAX_PUBLISH_HISTORY), null, 2);
     await fsPromises.writeFile(this.getPublishHistoryPath(), payload, "utf8");
+  }
+
+  async saveLanScanHistory() {
+    const payload = JSON.stringify(this.lanScanState, null, 2);
+    await fsPromises.writeFile(this.getLanScanHistoryPath(), payload, "utf8");
+  }
+
+  async loadFavorites() {
+    try {
+      const content = await fsPromises.readFile(this.getFavoritesPath(), "utf8");
+      const parsed = JSON.parse(content);
+      this.favorites = Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        this.pushSystemLog(`加载收藏失败：${error.message}`);
+      }
+      this.favorites = [];
+    }
+  }
+
+  async saveFavorites() {
+    const payload = JSON.stringify(this.favorites, null, 2);
+    await fsPromises.writeFile(this.getFavoritesPath(), payload, "utf8");
   }
 
   normalizePublishHistory(history) {
@@ -131,6 +187,14 @@ class MqttService {
     return path.join(path.dirname(this.getConfigPath()), "mqttpublishhistory.json");
   }
 
+  getLanScanHistoryPath() {
+    return path.join(path.dirname(this.getConfigPath()), LAN_SCAN_CACHE_FILE);
+  }
+
+  getFavoritesPath() {
+    return path.join(path.dirname(this.getConfigPath()), "mqttfavorites.json");
+  }
+
   getState() {
     return {
       config: {
@@ -142,6 +206,11 @@ class MqttService {
       serverClientCount: this.serverClients.size,
       serverClients: this.getServerClientSnapshots(),
       publishHistory: [...this.publishHistory],
+      favorites: [...this.favorites],
+      lanScan: {
+        ...this.lanScanState,
+        devices: [...this.lanScanState.devices],
+      },
       localIp: getLocalIPv4(),
       configPath: this.getConfigPath(),
     };
@@ -624,6 +693,79 @@ class MqttService {
     this.pushSystemLog("[服务端] 已停止");
     return this.getState();
   }
+
+  async scanLan(ipRange) {
+    if (this.activeLanScan) {
+      throw new Error("局域网扫描正在进行中");
+    }
+
+    const targets = expandIpRange(ipRange);
+    const scanId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    let completed = 0;
+    const devices = [];
+    const previousDeviceKeys = new Set(this.lanScanState.devices.flatMap((device) => [
+      device.mac ? `mac:${device.mac}` : "",
+      device.ip ? `ip:${device.ip}` : "",
+    ].filter(Boolean)));
+
+    this.activeLanScan = scanId;
+    this.sendToRenderer("lan-scan:progress", {
+      scanId,
+      ipRange,
+      total: targets.length,
+      completed,
+      percent: 0,
+      devices: [],
+      isScanning: true,
+    });
+
+    try {
+      await runConcurrent(targets, LAN_SCAN_CONCURRENCY, async (ip) => {
+        const device = await scanLanHost(ip);
+        completed += 1;
+
+        if (device) {
+          devices.push({
+            ...device,
+            isNew: !previousDeviceKeys.has(`mac:${device.mac}`) && !previousDeviceKeys.has(`ip:${device.ip}`),
+          });
+        }
+
+        // 扫描主机较多时控制进度推送频率，避免 UI 被 IPC 刷屏。
+        if (device || completed === targets.length || completed % 8 === 0) {
+          this.sendToRenderer("lan-scan:progress", {
+            scanId,
+            ipRange,
+            total: targets.length,
+            completed,
+            percent: Math.round((completed / targets.length) * 100),
+            devices: sortLanScanDevices(devices),
+            isScanning: completed < targets.length,
+          });
+        }
+      });
+
+      this.lanScanState = {
+        ipRange,
+        scannedAt: new Date().toISOString(),
+        devices: sortLanScanDevices(devices),
+      };
+      await this.saveLanScanHistory();
+
+      const payload = {
+        ...this.lanScanState,
+        total: targets.length,
+        completed: targets.length,
+        percent: 100,
+        isScanning: false,
+      };
+      this.sendToRenderer("lan-scan:done", payload);
+      this.emitState();
+      return payload;
+    } finally {
+      this.activeLanScan = null;
+    }
+  }
 }
 
 function convertToPayload(content, messageType) {
@@ -644,6 +786,186 @@ function convertToPayload(content, messageType) {
   }
 
   return Buffer.from(content, "utf8");
+}
+
+function normalizeLanScanDevices(devices) {
+  if (!Array.isArray(devices)) {
+    return [];
+  }
+
+  return sortLanScanDevices(devices
+    .filter((item) => item && typeof item === "object")
+    .map((item) => ({
+      hostname: String(item.hostname || "未解析"),
+      type: String(item.type || "未知设备"),
+      ip: String(item.ip || ""),
+      mac: String(item.mac || ""),
+      isNew: Boolean(item.isNew),
+      discoveredAt: String(item.discoveredAt || ""),
+    }))
+    .filter((item) => item.ip));
+}
+
+function expandIpRange(input) {
+  const text = String(input || "").trim();
+  const match = text.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(?:(\d{1,3}(?:\.\d{1,3}){3})|(\d{1,3}))$/);
+  if (!match) {
+    throw new Error("IP 段格式错误，例如：10.0.3.1-10.0.3.254");
+  }
+
+  const startIp = match[1];
+  const endIp = match[2] || `${startIp.split(".").slice(0, 3).join(".")}.${match[3]}`;
+  const start = ipv4ToNumber(startIp);
+  const end = ipv4ToNumber(endIp);
+
+  if (start === null || end === null || end < start) {
+    throw new Error("IP 段范围无效");
+  }
+
+  const count = end - start + 1;
+  if (count > MAX_LAN_SCAN_HOSTS) {
+    throw new Error(`一次最多扫描 ${MAX_LAN_SCAN_HOSTS} 个地址，请缩小 IP 段`);
+  }
+
+  return Array.from({ length: count }, (_, index) => numberToIpv4(start + index));
+}
+
+function ipv4ToNumber(ip) {
+  const parts = String(ip).split(".").map((part) => Number.parseInt(part, 10));
+  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part) || part < 0 || part > 255)) {
+    return null;
+  }
+
+  return parts.reduce((total, part) => (total << 8) + part, 0) >>> 0;
+}
+
+function numberToIpv4(value) {
+  return [
+    (value >>> 24) & 255,
+    (value >>> 16) & 255,
+    (value >>> 8) & 255,
+    value & 255,
+  ].join(".");
+}
+
+async function runConcurrent(items, limit, worker) {
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      await worker(items[currentIndex], currentIndex);
+    }
+  });
+
+  await Promise.all(workers);
+}
+
+async function scanLanHost(ip) {
+  await pingHost(ip);
+  const mac = await getArpMac(ip);
+  if (!mac) {
+    return null;
+  }
+
+  const hostname = await reverseLookupHostname(ip);
+  return {
+    hostname: hostname || "未解析",
+    type: guessLanDeviceType(hostname, mac, ip),
+    ip,
+    mac,
+    isNew: true,
+    discoveredAt: new Date().toISOString(),
+  };
+}
+
+async function pingHost(ip) {
+  const args = process.platform === "win32"
+    ? ["-n", "1", "-w", "450", ip]
+    : ["-c", "1", "-W", "1", ip];
+
+  try {
+    await execFileAsync("ping", args, 1200);
+  } catch {
+    // 有些设备禁 ICMP，但同网段 ARP 仍可能留下记录，后续继续查 ARP 表。
+  }
+}
+
+async function getArpMac(ip) {
+  try {
+    const { stdout } = await execFileAsync("arp", ["-a", ip], 1200);
+    const macMatch = stdout.match(/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i);
+    return macMatch ? macMatch[0].replaceAll("-", ":").toUpperCase() : "";
+  } catch {
+    return "";
+  }
+}
+
+async function reverseLookupHostname(ip) {
+  try {
+    const names = await dns.reverse(ip);
+    return names[0] || "";
+  } catch {
+    return "";
+  }
+}
+
+function execFileAsync(command, args, timeout) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { timeout, windowsHide: true, encoding: "buffer" }, (error, stdout, stderr) => {
+      const result = {
+        stdout: decodeCommandOutput(stdout),
+        stderr: decodeCommandOutput(stderr),
+      };
+
+      if (error) {
+        reject(Object.assign(error, result));
+        return;
+      }
+
+      resolve(result);
+    });
+  });
+}
+
+function decodeCommandOutput(buffer) {
+  if (!buffer) {
+    return "";
+  }
+
+  // arp 输出里我们只解析 MAC 地址，ASCII 字符足够；避免在 Node 中使用不支持的 gbk 编码。
+  return buffer.toString("utf8");
+}
+
+function guessLanDeviceType(hostname, mac, ip) {
+  const text = `${hostname || ""} ${mac || ""} ${ip || ""}`.toLowerCase();
+  if (/(printer|print|hp|canon|epson|brother|laserjet|deskjet)/.test(text)) {
+    return "打印机";
+  }
+  if (/(camera|cam|ipc|hikvision|dahua|xmeye|yoosee)/.test(text)) {
+    return "摄像头";
+  }
+  if (/(router|gateway|openwrt|tplink|tp-link|huawei|xiaomi|miwifi)/.test(text) || /\.1$/.test(ip)) {
+    return "路由器";
+  }
+  if (/(laptop|notebook|macbook)/.test(text)) {
+    return "笔记本";
+  }
+  if (/(desktop|pc-|workstation)/.test(text)) {
+    return "电脑";
+  }
+  if (/(phone|iphone|android|ipad)/.test(text)) {
+    return "移动设备";
+  }
+  return "未知设备";
+}
+
+function sortLanScanDevices(devices) {
+  return [...devices].sort((left, right) => {
+    const leftIp = ipv4ToNumber(left.ip) ?? 0;
+    const rightIp = ipv4ToNumber(right.ip) ?? 0;
+    return leftIp - rightIp;
+  });
 }
 
 function getLocalIPv4() {
@@ -929,11 +1251,23 @@ function registerIpcHandlers() {
   ipcMain.handle("mqtt:publish", async (_event, payload) => {
     return mqttService.publish(payload);
   });
+
+  ipcMain.handle("favorites:save", async (_event, favorites) => {
+    mqttService.favorites = favorites;
+    await mqttService.saveFavorites();
+    return mqttService.getState();
+  });
+
+  ipcMain.handle("lan-scan:start", async (_event, ipRange) => {
+    return mqttService.scanLan(String(ipRange || "").trim());
+  });
 }
 
 app.whenReady().then(async () => {
   await mqttService.loadConfig();
   await mqttService.loadPublishHistory();
+  await mqttService.loadLanScanHistory();
+  await mqttService.loadFavorites();
   registerIpcHandlers();
   createMainWindow();
 

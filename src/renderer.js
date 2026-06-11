@@ -18,6 +18,7 @@ const state = {
   publishTab: "compose",
   publishHistoryVisibleCount: 10,
   publishHistorySearch: "",
+  editingFavoriteNoteIndex: null,
   activeTool: "mqtt",
   formattedJsonText: "",
   lanScan: {
@@ -201,6 +202,7 @@ function bindEvents() {
   });
 
   elements.publishFavoritesList.addEventListener("click", handlePublishFavoritesClick);
+  elements.publishFavoritesList.addEventListener("keydown", handlePublishFavoritesKeydown);
 
   elements.lanStartScanButton.addEventListener("click", handleLanScanStart);
   elements.lanSearchInput.addEventListener("input", () => {
@@ -999,6 +1001,24 @@ function toggleFavoriteByIndex(historyIndex) {
 }
 
 async function handlePublishFavoritesClick(event) {
+  const saveNoteButton = event.target.closest(".publish-favorites-note-save-button");
+  if (saveNoteButton) {
+    await saveFavoriteNoteByIndex(Number(saveNoteButton.dataset.favoriteIndex));
+    return;
+  }
+
+  const clearNoteButton = event.target.closest(".publish-favorites-note-clear-button");
+  if (clearNoteButton) {
+    await saveFavoriteNoteByIndex(Number(clearNoteButton.dataset.favoriteIndex), "");
+    return;
+  }
+
+  const cancelNoteButton = event.target.closest(".publish-favorites-note-cancel-button");
+  if (cancelNoteButton) {
+    cancelFavoriteNoteEdit();
+    return;
+  }
+
   const resendButton = event.target.closest(".publish-favorites-resend-button");
   if (resendButton) {
     await resendFavoriteByIndex(Number(resendButton.dataset.favoriteIndex), resendButton);
@@ -1030,8 +1050,27 @@ async function handlePublishFavoritesClick(event) {
   }
 }
 
+async function handlePublishFavoritesKeydown(event) {
+  const noteInput = event.target.closest(".publish-favorites-note-input");
+  if (!noteInput) {
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelFavoriteNoteEdit();
+    return;
+  }
+
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    await saveFavoriteNoteByIndex(Number(noteInput.dataset.favoriteIndex));
+  }
+}
+
 function renderPublishFavorites() {
   if (!state.favorites.length) {
+    state.editingFavoriteNoteIndex = null;
     elements.publishFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无收藏消息<br><span class="muted-text">在历史发布中点击"收藏"按钮添加收藏</span></div>';
     return;
   }
@@ -1044,6 +1083,17 @@ function renderPublishFavorites() {
       const topicColor = getTopicColor(favorite.topic);
       const messageTypeText = getMessageTypeName(favorite.messageType);
       const noteText = favorite.note ? ` · ${escapeHtml(favorite.note)}` : "";
+      const isEditingNote = state.editingFavoriteNoteIndex === index;
+      const noteEditor = isEditingNote ? `
+            <div class="publish-favorites-note-editor">
+              <textarea class="publish-favorites-note-input" data-favorite-index="${index}" rows="2" placeholder="输入备注，留空表示清除">${escapeHtml(favorite.note || "")}</textarea>
+              <div class="publish-favorites-note-editor-actions">
+                <button type="button" class="publish-favorites-note-save-button" data-favorite-index="${index}">保存</button>
+                <button type="button" class="publish-favorites-note-clear-button" data-favorite-index="${index}">清空</button>
+                <button type="button" class="publish-favorites-note-cancel-button" data-favorite-index="${index}">取消</button>
+              </div>
+            </div>
+      ` : "";
 
       return `
         <article class="publish-favorites-item" style="--topic-color:${topicColor}" data-favorite-index="${index}" draggable="true">
@@ -1061,6 +1111,7 @@ function renderPublishFavorites() {
                 <button type="button" class="publish-favorites-delete-button" data-favorite-index="${index}">删除</button>
               </div>
             </div>
+            ${noteEditor}
             <pre class="publish-favorites-message">${escapeHtml(favorite.message ?? "")}</pre>
           </div>
         </article>
@@ -1171,15 +1222,48 @@ function editFavoriteNoteByIndex(favoriteIndex) {
     return;
   }
 
-  const currentNote = favoriteItem.note || "";
-  const newNote = prompt("请输入备注：", currentNote);
+  state.editingFavoriteNoteIndex = favoriteIndex;
+  renderPublishFavorites();
+  focusFavoriteNoteInput(favoriteIndex);
+}
 
-  if (newNote !== null) {
-    favoriteItem.note = newNote.trim();
-    saveFavorites();
-    renderPublishFavorites();
-    showToast(newNote ? "备注已更新" : "备注已清空");
+async function saveFavoriteNoteByIndex(favoriteIndex, forcedNote) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!favoriteItem) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
   }
+
+  const noteInput = elements.publishFavoritesList.querySelector(
+    `.publish-favorites-note-input[data-favorite-index="${favoriteIndex}"]`
+  );
+  const nextNote = forcedNote ?? noteInput?.value ?? "";
+
+  favoriteItem.note = nextNote.trim();
+  state.editingFavoriteNoteIndex = null;
+  await saveFavorites();
+  renderPublishFavorites();
+  showToast(favoriteItem.note ? "备注已更新" : "备注已清空");
+}
+
+function cancelFavoriteNoteEdit() {
+  state.editingFavoriteNoteIndex = null;
+  renderPublishFavorites();
+}
+
+function focusFavoriteNoteInput(favoriteIndex) {
+  requestAnimationFrame(() => {
+    const noteInput = elements.publishFavoritesList.querySelector(
+      `.publish-favorites-note-input[data-favorite-index="${favoriteIndex}"]`
+    );
+    if (!noteInput) {
+      return;
+    }
+
+    // 原来依赖 prompt，部分 Electron 场景下可能看不到输入框；这里渲染真实控件并主动聚焦。
+    noteInput.focus();
+    noteInput.select();
+  });
 }
 
 async function saveFavorites() {

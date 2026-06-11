@@ -1,0 +1,12 @@
+[
+  {
+    "time": "2026-06-09T02:37:09.586Z",
+    "topic": "/zbgw/a4f00f6cd0a8/sub/control",
+    "message": "{\"sequence\": 812669709,\"deviceId\": \"8d2d51322a38c1a4\",\"params\": {\"switches\": [{\"switch\":\"off\",\"outlet\": 0}]}}",
+    "messageType": 1,
+    "clientId": "mqtt_5c9780d6f3824152bf3f4919fc82fcbd",
+    "clientIp": "10.0.3.175",
+    "note": "发的顺丰的",
+    "createdAt": 1781173522186
+  }
+]

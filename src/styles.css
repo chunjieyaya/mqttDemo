@@ -1416,6 +1416,10 @@ body.is-resizing-layout {
   margin-bottom: 12px;
 }
 
+.publish-favorites-search {
+  margin-bottom: 12px;
+}
+
 .publish-history-list {
   display: flex;
   flex-direction: column;

@@ -18,6 +18,7 @@ const state = {
   publishTab: "compose",
   publishHistoryVisibleCount: 10,
   publishHistorySearch: "",
+  publishFavoritesSearch: "",
   editingFavoriteNoteIndex: null,
   activeTool: "mqtt",
   formattedJsonText: "",
@@ -80,6 +81,7 @@ const elements = {
   publishHistoryPanel: document.querySelector("#publish-history-panel"),
   publishFavoritesPanel: document.querySelector("#publish-favorites-panel"),
   publishHistorySearchInput: document.querySelector("#publish-history-search-input"),
+  publishFavoritesSearchInput: document.querySelector("#publish-favorites-search-input"),
   publishHistoryList: document.querySelector("#publish-history-list"),
   publishHistoryLoadMoreBar: document.querySelector("#publish-history-load-more-bar"),
   publishHistoryLoadMoreButton: document.querySelector("#publish-history-load-more-button"),
@@ -203,6 +205,11 @@ function bindEvents() {
 
   elements.publishFavoritesList.addEventListener("click", handlePublishFavoritesClick);
   elements.publishFavoritesList.addEventListener("keydown", handlePublishFavoritesKeydown);
+  elements.publishFavoritesSearchInput.addEventListener("input", () => {
+    state.publishFavoritesSearch = elements.publishFavoritesSearchInput.value.trim();
+    state.editingFavoriteNoteIndex = null;
+    renderPublishFavorites();
+  });
 
   elements.lanStartScanButton.addEventListener("click", handleLanScanStart);
   elements.lanSearchInput.addEventListener("input", () => {
@@ -1075,40 +1082,52 @@ function renderPublishFavorites() {
     return;
   }
 
-  elements.publishFavoritesList.innerHTML = state.favorites
-    .map((favorite, index) => {
+  const filteredFavorites = getFilteredPublishFavorites();
+
+  if (!filteredFavorites.length) {
+    state.editingFavoriteNoteIndex = null;
+    elements.publishFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无匹配备注</div>';
+    return;
+  }
+
+  elements.publishFavoritesList.innerHTML = filteredFavorites
+    .map(({ favorite, originalIndex }) => {
       const timeText = new Date(favorite.time).toLocaleString("zh-CN", {
         hour12: false,
       });
       const topicColor = getTopicColor(favorite.topic);
       const messageTypeText = getMessageTypeName(favorite.messageType);
-      const noteText = favorite.note ? ` · ${escapeHtml(favorite.note)}` : "";
-      const isEditingNote = state.editingFavoriteNoteIndex === index;
+      const noteText = String(favorite.note || "").trim();
+      const topicText = escapeHtml(favorite.topic);
+      const titleText = noteText
+        ? `${escapeHtml(noteText)} · ${topicText}`
+        : topicText;
+      const isEditingNote = state.editingFavoriteNoteIndex === originalIndex;
       const noteEditor = isEditingNote ? `
             <div class="publish-favorites-note-editor">
-              <textarea class="publish-favorites-note-input" data-favorite-index="${index}" rows="2" placeholder="输入备注，留空表示清除">${escapeHtml(favorite.note || "")}</textarea>
+              <textarea class="publish-favorites-note-input" data-favorite-index="${originalIndex}" rows="2" placeholder="输入备注，留空表示清除">${escapeHtml(favorite.note || "")}</textarea>
               <div class="publish-favorites-note-editor-actions">
-                <button type="button" class="publish-favorites-note-save-button" data-favorite-index="${index}">保存</button>
-                <button type="button" class="publish-favorites-note-clear-button" data-favorite-index="${index}">清空</button>
-                <button type="button" class="publish-favorites-note-cancel-button" data-favorite-index="${index}">取消</button>
+                <button type="button" class="publish-favorites-note-save-button" data-favorite-index="${originalIndex}">保存</button>
+                <button type="button" class="publish-favorites-note-clear-button" data-favorite-index="${originalIndex}">清空</button>
+                <button type="button" class="publish-favorites-note-cancel-button" data-favorite-index="${originalIndex}">取消</button>
               </div>
             </div>
       ` : "";
 
       return `
-        <article class="publish-favorites-item" style="--topic-color:${topicColor}" data-favorite-index="${index}" draggable="true">
+        <article class="publish-favorites-item" style="--topic-color:${topicColor}" data-favorite-index="${originalIndex}" draggable="true">
           <div class="publish-favorites-drag-handle" title="拖动排序">⋮⋮</div>
           <div class="publish-favorites-content">
             <div class="publish-favorites-header">
               <div class="publish-favorites-meta">
-                <span title="${escapeHtml(favorite.topic)}" class="publish-favorites-topic">${escapeHtml(favorite.topic)}${noteText}</span>
+                <span title="${escapeHtml([noteText, favorite.topic].filter(Boolean).join(" · "))}" class="publish-favorites-topic">${titleText}</span>
                 <span class="publish-favorites-type">${escapeHtml(messageTypeText)} · ${escapeHtml(timeText)}</span>
               </div>
               <div class="publish-favorites-actions">
-                <button type="button" class="publish-favorites-note-button" data-favorite-index="${index}" title="编辑备注">📝 备注</button>
-                <button type="button" class="publish-favorites-edit-button" data-favorite-index="${index}">再次编辑</button>
-                <button type="button" class="publish-favorites-resend-button" data-favorite-index="${index}">再次发送</button>
-                <button type="button" class="publish-favorites-delete-button" data-favorite-index="${index}">删除</button>
+                <button type="button" class="publish-favorites-note-button" data-favorite-index="${originalIndex}" title="编辑备注">📝 备注</button>
+                <button type="button" class="publish-favorites-edit-button" data-favorite-index="${originalIndex}">再次编辑</button>
+                <button type="button" class="publish-favorites-resend-button" data-favorite-index="${originalIndex}">再次发送</button>
+                <button type="button" class="publish-favorites-delete-button" data-favorite-index="${originalIndex}">删除</button>
               </div>
             </div>
             ${noteEditor}
@@ -1121,6 +1140,31 @@ function renderPublishFavorites() {
 
   // 绑定拖动排序事件
   bindFavoriteDragEvents();
+}
+
+function getFilteredPublishFavorites() {
+  const keyword = state.publishFavoritesSearch.toLowerCase();
+
+  return state.favorites
+    .map((favorite, originalIndex) => ({ favorite, originalIndex }))
+    .filter(({ favorite }) => {
+      if (!keyword) {
+        return true;
+      }
+
+      // 备注页明确要求“模糊搜索”，这里不按正则解析，避免特殊字符影响普通搜索体验。
+      const searchableText = [
+        favorite.note,
+        favorite.topic,
+        favorite.message,
+        getMessageTypeName(favorite.messageType),
+        formatDateTime(favorite.time),
+      ]
+        .map((value) => String(value ?? "").toLowerCase())
+        .join("\n");
+
+      return searchableText.includes(keyword);
+    });
 }
 
 function bindFavoriteDragEvents() {

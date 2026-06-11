@@ -4,13 +4,40 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Test MQTT Client-春杰V1.0</title>
+  <title>调试工具箱-春杰V1.0</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 
 <body>
-  <div class="app-shell">
-    <aside class="sidebar">
+  <div class="root-shell">
+    <aside class="tool-rail" aria-label="工具导航">
+      <div class="tool-brand">
+        <div>
+          <strong>调试工具箱</strong>
+          <span>Multi Tools</span>
+        </div>
+      </div>
+
+      <nav class="tool-nav" id="tool-nav">
+        <button type="button" class="tool-nav-item active" data-tool="mqtt">
+          <span class="tool-nav-icon">MQ</span>
+          <span>MQTT</span>
+        </button>
+        <button type="button" class="tool-nav-item" data-tool="json">
+          <span class="tool-nav-icon">JS</span>
+          <span>JSON</span>
+        </button>
+        <button type="button" class="tool-nav-item" data-tool="converter">
+          <span class="tool-nav-icon">CV</span>
+          <span>进制转换</span>
+        </button>
+      </nav>
+    </aside>
+
+    <section class="workspace-shell">
+      <div class="tool-view active" data-tool-view="mqtt">
+        <div class="app-shell">
+          <aside class="sidebar">
       <section class="panel">
         <div class="panel-title-row">
           <h2>连接信息</h2>
@@ -120,11 +147,11 @@
 
         <div id="subscription-list" class="subscription-list"></div>
       </section>
-    </aside>
+          </aside>
 
-    <div id="layout-resizer" class="layout-resizer" role="separator" aria-label="调整左右面板宽度" tabindex="0"></div>
+          <div id="layout-resizer" class="layout-resizer" role="separator" aria-label="调整左右面板宽度" tabindex="0"></div>
 
-    <main class="content">
+          <main class="content">
 
       <section class="panel log-panel">
         <div class="panel-title-row">
@@ -162,10 +189,11 @@
           <h2>消息发布</h2>
           <span class="muted-text">QoS 1</span>
         </div>
-
+        <!-- tab 切换面板 -->
         <div class="publish-tabs" id="publish-tabs">
           <button type="button" class="publish-tab active" data-publish-tab="compose">消息发布</button>
           <button type="button" class="publish-tab" data-publish-tab="history">历史发布</button>
+          <button type="button" class="publish-tab" data-publish-tab="favorites">收藏</button>
         </div>
 
         <div id="publish-compose-panel" class="publish-tab-panel active">
@@ -211,8 +239,95 @@
             </button>
           </div>
         </div>
+
+        <div id="publish-favorites-panel" class="publish-tab-panel">
+          <div id="publish-favorites-list" class="publish-favorites-list"></div>
+        </div>
       </section>
-    </main>
+          </main>
+        </div>
+      </div>
+
+      <div class="tool-view" data-tool-view="json">
+        <section class="json-tool-panel">
+          <div class="json-tool-header">
+            <div>
+              <h2>JSON 格式化</h2>
+              <p id="json-format-status" class="muted-text">左侧输入原始 JSON，右侧实时显示格式化结果。</p>
+            </div>
+          </div>
+
+          <button id="export-json-button" class="primary-button json-export-button" type="button">导出</button>
+
+          <div class="json-editor-grid">
+            <label class="json-editor-column">
+              <span>原始 JSON</span>
+              <textarea id="json-raw-input" spellcheck="false" placeholder='例如：{"name":"mqtt","enabled":true}'></textarea>
+            </label>
+
+            <label class="json-editor-column">
+              <span>格式化 JSON</span>
+              <textarea id="json-formatted-output" spellcheck="false" readonly></textarea>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <div class="tool-view" data-tool-view="converter">
+        <section class="placeholder-panel">
+          <h2>进制转换工具</h2>
+          <div class="converter-panel">
+            <div class="converter-section">
+              <h3>10 进制转 16 进制</h3>
+              <label class="field">
+                <span>10 进制输入（空格分隔多个字节）</span>
+                <textarea id="decimal-input" rows="3" placeholder="例如：40 或 86 01 09 00 00"></textarea>
+              </label>
+              <div class="action-row">
+                <button id="convert-decimal-button" class="primary-button">转换</button>
+                <button id="clear-decimal-button" class="ghost-button">清空</button>
+              </div>
+              <label class="field">
+                <span>16 进制输出</span>
+                <textarea id="hex-output" rows="3" readonly></textarea>
+              </label>
+            </div>
+
+            <div class="converter-section">
+              <h3>16 进制转 10 进制</h3>
+              <label class="field">
+                <span>16 进制输入（空格分隔多个字节）</span>
+                <textarea id="hex-input" rows="3" placeholder="例如：28 或 56 01 09 00 00"></textarea>
+              </label>
+              <div class="action-row">
+                <button id="convert-hex-button" class="primary-button">转换</button>
+                <button id="clear-hex-button" class="ghost-button">清空</button>
+              </div>
+              <label class="field">
+                <span>10 进制输出</span>
+                <textarea id="decimal-output" rows="3" readonly></textarea>
+              </label>
+            </div>
+
+            <div class="converter-section">
+              <h3>XOR 校验计算</h3>
+              <label class="field">
+                <span>16 进制字节数组输入（空格分隔或连续输入）</span>
+                <textarea id="xor-hex-input" rows="3" placeholder="例如：86 01 00 00 00 或 8601000000"></textarea>
+              </label>
+              <div class="action-row">
+                <button id="calc-xor-button" class="primary-button">计算 XOR</button>
+                <button id="clear-xor-button" class="ghost-button">清空</button>
+              </div>
+              <label class="field">
+                <span>XOR 校验结果</span>
+                <textarea id="xor-result-output" rows="2" readonly></textarea>
+              </label>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
   </div>
 
   <div id="toast" class="toast"></div>

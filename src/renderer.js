@@ -10,6 +10,7 @@ const state = {
   subscriptions: [],
   logs: [],
   publishHistory: [],
+  favorites: [],
   formattedLogKeys: new Set(),
   filterTopic: "全部",
   filterRegex: "",
@@ -17,9 +18,11 @@ const state = {
   publishTab: "compose",
   publishHistoryVisibleCount: 10,
   publishHistorySearch: "",
+  activeTool: "mqtt",
 };
 
 const elements = {
+  toolNav: document.querySelector("#tool-nav"),
   appShell: document.querySelector(".app-shell"),
   layoutResizer: document.querySelector("#layout-resizer"),
   connectionBadge: document.querySelector("#connection-badge"),
@@ -62,13 +65,48 @@ const elements = {
   publishTabs: document.querySelector("#publish-tabs"),
   publishComposePanel: document.querySelector("#publish-compose-panel"),
   publishHistoryPanel: document.querySelector("#publish-history-panel"),
+  publishFavoritesPanel: document.querySelector("#publish-favorites-panel"),
   publishHistorySearchInput: document.querySelector("#publish-history-search-input"),
   publishHistoryList: document.querySelector("#publish-history-list"),
   publishHistoryLoadMoreBar: document.querySelector("#publish-history-load-more-bar"),
   publishHistoryLoadMoreButton: document.querySelector("#publish-history-load-more-button"),
+  publishFavoritesList: document.querySelector("#publish-favorites-list"),
   toast: document.querySelector("#toast"),
   subscriptionOptions: document.querySelector("#subscription-options"),
 };
+
+// 进制转换工具元素（延迟初始化）
+let converterElements = {};
+
+function initConverterElements() {
+  Object.assign(converterElements, {
+    decimalInput: document.querySelector("#decimal-input"),
+    hexOutput: document.querySelector("#hex-output"),
+    hexInput: document.querySelector("#hex-input"),
+    decimalOutput: document.querySelector("#decimal-output"),
+    convertDecimalButton: document.querySelector("#convert-decimal-button"),
+    clearDecimalButton: document.querySelector("#clear-decimal-button"),
+    convertHexButton: document.querySelector("#convert-hex-button"),
+    clearHexButton: document.querySelector("#clear-hex-button"),
+    // XOR 校验元素
+    xorHexInput: document.querySelector("#xor-hex-input"),
+    xorResultOutput: document.querySelector("#xor-result-output"),
+    calcXorButton: document.querySelector("#calc-xor-button"),
+    clearXorButton: document.querySelector("#clear-xor-button"),
+  });
+}
+
+// JSON 工具元素同样延迟初始化，避免后续调整页面结构时缺少节点导致整个渲染进程启动失败。
+let jsonToolElements = {};
+
+function initJsonToolElements() {
+  Object.assign(jsonToolElements, {
+    rawInput: document.querySelector("#json-raw-input"),
+    formattedOutput: document.querySelector("#json-formatted-output"),
+    status: document.querySelector("#json-format-status"),
+    exportButton: document.querySelector("#export-json-button"),
+  });
+}
 
 let toastTimer = null;
 let configSyncTimer = null;
@@ -80,6 +118,7 @@ const MAX_SIDEBAR_WIDTH = 620;
 
 function bindEvents() {
   bindLayoutResizeEvents();
+  elements.toolNav.addEventListener("click", handleToolNavClick);
   elements.connectButton.addEventListener("click", handleConnectToggle);
   elements.serverToggleButton.addEventListener("click", handleServerToggle);
   elements.serverClientCountButton.addEventListener("click", () => {
@@ -135,6 +174,48 @@ function bindEvents() {
       renderPublishTabs();
     });
   });
+
+  elements.publishFavoritesList.addEventListener("click", handlePublishFavoritesClick);
+
+  initJsonToolElements();
+  if (jsonToolElements.rawInput) {
+    jsonToolElements.rawInput.addEventListener("input", handleJsonFormatInput);
+  }
+  if (jsonToolElements.exportButton) {
+    jsonToolElements.exportButton.addEventListener("click", handleJsonExport);
+  }
+
+  // 初始化进制转换工具元素并绑定事件
+  initConverterElements();
+  if (converterElements.convertDecimalButton) {
+    converterElements.convertDecimalButton.addEventListener("click", handleDecimalToHex);
+  }
+  if (converterElements.clearDecimalButton) {
+    converterElements.clearDecimalButton.addEventListener("click", () => {
+      converterElements.decimalInput.value = "";
+      converterElements.hexOutput.value = "";
+    });
+  }
+  if (converterElements.convertHexButton) {
+    converterElements.convertHexButton.addEventListener("click", handleHexToDecimal);
+  }
+  if (converterElements.clearHexButton) {
+    converterElements.clearHexButton.addEventListener("click", () => {
+      converterElements.hexInput.value = "";
+      converterElements.decimalOutput.value = "";
+    });
+  }
+
+  // XOR 校验工具事件绑定
+  if (converterElements.calcXorButton) {
+    converterElements.calcXorButton.addEventListener("click", handleCalcXOR);
+  }
+  if (converterElements.clearXorButton) {
+    converterElements.clearXorButton.addEventListener("click", () => {
+      converterElements.xorHexInput.value = "";
+      converterElements.xorResultOutput.value = "";
+    });
+  }
 
   [
     elements.serverInput,
@@ -199,6 +280,16 @@ function bindLayoutResizeEvents() {
   });
 }
 
+function handleToolNavClick(event) {
+  const button = event.target.closest("[data-tool]");
+  if (!button) {
+    return;
+  }
+
+  state.activeTool = button.dataset.tool || "mqtt";
+  renderActiveTool();
+}
+
 function stopLayoutResize() {
   isResizingLayout = false;
   elements.layoutResizer.classList.remove("dragging");
@@ -240,6 +331,7 @@ function clampSidebarWidth(width) {
 
 async function bootstrap() {
   bindEvents();
+  loadFavorites();
 
   window.mqttApi.onStateChange((payload) => {
     applyState(payload);
@@ -289,6 +381,7 @@ function applyState(nextState) {
 }
 
 function renderAll() {
+  renderActiveTool();
   renderConnectionState();
   renderServerClients();
   renderConnectionMode();
@@ -297,6 +390,16 @@ function renderAll() {
   renderPublishTopics();
   renderPublishTabs();
   renderLogs();
+}
+
+function renderActiveTool() {
+  document.querySelectorAll("[data-tool]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tool === state.activeTool);
+  });
+
+  document.querySelectorAll("[data-tool-view]").forEach((view) => {
+    view.classList.toggle("active", view.dataset.toolView === state.activeTool);
+  });
 }
 
 function renderConnectionState() {
@@ -508,7 +611,13 @@ function renderPublishTabs() {
 
   elements.publishComposePanel.classList.toggle("active", state.publishTab === "compose");
   elements.publishHistoryPanel.classList.toggle("active", state.publishTab === "history");
-  renderPublishHistory();
+  elements.publishFavoritesPanel.classList.toggle("active", state.publishTab === "favorites");
+
+  if (state.publishTab === "history") {
+    renderPublishHistory();
+  } else if (state.publishTab === "favorites") {
+    renderPublishFavorites();
+  }
 }
 
 function renderPublishHistory() {
@@ -540,10 +649,16 @@ function renderPublishHistory() {
       });
       const topicColor = getTopicColor(item.topic);
       const messageTypeText = getMessageTypeName(item.messageType);
+      const isFavorite = state.favorites.some(fav =>
+        fav.topic === item.topic && fav.message === item.message && fav.messageType === item.messageType
+      );
 
       return `
         <article class="publish-history-item" style="--topic-color:${topicColor}">
           <div class="publish-history-actions">
+            <button type="button" class="publish-history-favorite-button" data-history-index="${originalIndex}" title="${isFavorite ? '已在收藏中' : '加入收藏'}">
+              ${isFavorite ? '★ 已收藏' : '☆ 收藏'}
+            </button>
             <button type="button" class="publish-history-resend-button" data-history-index="${originalIndex}">再次发送</button>
             <button type="button" class="publish-history-edit-button" data-history-index="${originalIndex}">再次编辑</button>
           </div>
@@ -743,6 +858,12 @@ function toggleLogFormat(logIndex) {
 }
 
 async function handlePublishHistoryClick(event) {
+  const favoriteButton = event.target.closest(".publish-history-favorite-button");
+  if (favoriteButton) {
+    toggleFavoriteByIndex(Number(favoriteButton.dataset.historyIndex));
+    return;
+  }
+
   const editButton = event.target.closest(".publish-history-edit-button");
   if (editButton) {
     editPublishHistoryByIndex(Number(editButton.dataset.historyIndex));
@@ -755,6 +876,242 @@ async function handlePublishHistoryClick(event) {
   }
 
   await resendPublishHistoryByIndex(Number(resendButton.dataset.historyIndex), resendButton);
+}
+
+function toggleFavoriteByIndex(historyIndex) {
+  const historyItem = state.publishHistory[historyIndex];
+  if (!historyItem) {
+    showToast("历史发布已变化，请重新选择消息", true);
+    return;
+  }
+
+  const existingIndex = state.favorites.findIndex(fav =>
+    fav.topic === historyItem.topic && fav.message === historyItem.message && fav.messageType === historyItem.messageType
+  );
+
+  if (existingIndex >= 0) {
+    // 取消收藏
+    state.favorites.splice(existingIndex, 1);
+    showToast("已取消收藏");
+  } else {
+    // 添加收藏
+    state.favorites.push({
+      ...historyItem,
+      note: "", // 备注
+      createdAt: Date.now(),
+    });
+    showToast("已加入收藏");
+  }
+
+  saveFavorites();
+  renderPublishHistory();
+  if (state.publishTab === "favorites") {
+    renderPublishFavorites();
+  }
+}
+
+async function handlePublishFavoritesClick(event) {
+  const resendButton = event.target.closest(".publish-favorites-resend-button");
+  if (resendButton) {
+    await resendFavoriteByIndex(Number(resendButton.dataset.favoriteIndex), resendButton);
+    return;
+  }
+
+  const editButton = event.target.closest(".publish-favorites-edit-button");
+  if (editButton) {
+    editFavoriteByIndex(Number(editButton.dataset.favoriteIndex));
+    return;
+  }
+
+  const deleteButton = event.target.closest(".publish-favorites-delete-button");
+  if (deleteButton) {
+    deleteFavoriteByIndex(Number(deleteButton.dataset.favoriteIndex));
+    return;
+  }
+
+  const noteButton = event.target.closest(".publish-favorites-note-button");
+  if (noteButton) {
+    editFavoriteNoteByIndex(Number(noteButton.dataset.favoriteIndex));
+    return;
+  }
+
+  const dragHandle = event.target.closest(".publish-favorites-drag-handle");
+  if (dragHandle) {
+    // 拖动排序由 drag-drop 逻辑处理
+    return;
+  }
+}
+
+function renderPublishFavorites() {
+  if (!state.favorites.length) {
+    elements.publishFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无收藏消息<br><span class="muted-text">在历史发布中点击"收藏"按钮添加收藏</span></div>';
+    return;
+  }
+
+  elements.publishFavoritesList.innerHTML = state.favorites
+    .map((favorite, index) => {
+      const timeText = new Date(favorite.time).toLocaleString("zh-CN", {
+        hour12: false,
+      });
+      const topicColor = getTopicColor(favorite.topic);
+      const messageTypeText = getMessageTypeName(favorite.messageType);
+      const noteText = favorite.note ? ` · ${escapeHtml(favorite.note)}` : "";
+
+      return `
+        <article class="publish-favorites-item" style="--topic-color:${topicColor}" data-favorite-index="${index}" draggable="true">
+          <div class="publish-favorites-drag-handle" title="拖动排序">⋮⋮</div>
+          <div class="publish-favorites-content">
+            <div class="publish-favorites-header">
+              <div class="publish-favorites-meta">
+                <span title="${escapeHtml(favorite.topic)}" class="publish-favorites-topic">${escapeHtml(favorite.topic)}${noteText}</span>
+                <span class="publish-favorites-type">${escapeHtml(messageTypeText)} · ${escapeHtml(timeText)}</span>
+              </div>
+              <div class="publish-favorites-actions">
+                <button type="button" class="publish-favorites-note-button" data-favorite-index="${index}" title="编辑备注">📝 备注</button>
+                <button type="button" class="publish-favorites-edit-button" data-favorite-index="${index}">再次编辑</button>
+                <button type="button" class="publish-favorites-resend-button" data-favorite-index="${index}">再次发送</button>
+                <button type="button" class="publish-favorites-delete-button" data-favorite-index="${index}">删除</button>
+              </div>
+            </div>
+            <pre class="publish-favorites-message">${escapeHtml(favorite.message ?? "")}</pre>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  // 绑定拖动排序事件
+  bindFavoriteDragEvents();
+}
+
+function bindFavoriteDragEvents() {
+  const items = elements.publishFavoritesList.querySelectorAll(".publish-favorites-item");
+  let draggedItem = null;
+
+  items.forEach((item) => {
+    item.addEventListener("dragstart", (e) => {
+      draggedItem = item;
+      item.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+    });
+
+    item.addEventListener("dragend", () => {
+      item.classList.remove("dragging");
+      draggedItem = null;
+    });
+
+    item.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (draggedItem && draggedItem !== item) {
+        const rect = item.getBoundingClientRect();
+        const midpoint = rect.top + rect.height / 2;
+        if (e.clientY < midpoint) {
+          item.parentNode.insertBefore(draggedItem, item);
+        } else {
+          item.parentNode.insertBefore(draggedItem, item.nextSibling);
+        }
+      }
+    });
+
+    item.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (draggedItem && draggedItem !== item) {
+        const fromIndex = Number(draggedItem.dataset.favoriteIndex);
+        const toIndex = Number(item.dataset.favoriteIndex);
+
+        // 重新排序收藏夹数组
+        const [movedItem] = state.favorites.splice(fromIndex, 1);
+        state.favorites.splice(toIndex, 0, movedItem);
+
+        saveFavorites();
+        renderPublishFavorites();
+      }
+    });
+  });
+}
+
+function deleteFavoriteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!favoriteItem) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  state.favorites.splice(favoriteIndex, 1);
+  saveFavorites();
+  renderPublishFavorites();
+  showToast("已删除收藏");
+}
+
+function editFavoriteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!favoriteItem) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  editPublishItem(favoriteItem);
+}
+
+async function resendFavoriteByIndex(favoriteIndex, button) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!favoriteItem) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  try {
+    button.disabled = true;
+    await window.mqttApi.publish({
+      topic: favoriteItem.topic,
+      messageType: Number(favoriteItem.messageType) || 0,
+      message: favoriteItem.message,
+    });
+    showToast("消息已再次发送");
+  } catch (error) {
+    showToast(error.message || "再次发送失败", true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function editFavoriteNoteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!favoriteItem) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  const currentNote = favoriteItem.note || "";
+  const newNote = prompt("请输入备注：", currentNote);
+
+  if (newNote !== null) {
+    favoriteItem.note = newNote.trim();
+    saveFavorites();
+    renderPublishFavorites();
+    showToast(newNote ? "备注已更新" : "备注已清空");
+  }
+}
+
+function saveFavorites() {
+  try {
+    localStorage.setItem("mqttDemo.favorites", JSON.stringify(state.favorites));
+  } catch (error) {
+    showToast("保存收藏失败", true);
+  }
+}
+
+function loadFavorites() {
+  try {
+    const saved = localStorage.getItem("mqttDemo.favorites");
+    if (saved) {
+      state.favorites = JSON.parse(saved);
+    }
+  } catch (error) {
+    console.error("加载收藏失败:", error);
+    state.favorites = [];
+  }
 }
 
 function handlePublishHistoryLoadMore() {
@@ -1093,6 +1450,170 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
+}
+
+function handleJsonFormatInput() {
+  const rawText = jsonToolElements.rawInput.value.trim();
+  if (!rawText) {
+    jsonToolElements.formattedOutput.value = "";
+    jsonToolElements.status.textContent = "左侧输入原始 JSON，右侧实时显示格式化结果。";
+    return;
+  }
+
+  try {
+    const parsed = JSON.parse(rawText);
+    jsonToolElements.formattedOutput.value = JSON.stringify(parsed, null, 2);
+    jsonToolElements.status.textContent = "格式化成功，可以点击右上角导出。";
+  } catch (error) {
+    // 输入不合法时清空右侧，避免导出到上一份已经过期的格式化结果。
+    jsonToolElements.formattedOutput.value = "";
+    jsonToolElements.status.textContent = `JSON 解析失败：${error.message}`;
+  }
+}
+
+function handleJsonExport() {
+  const formattedText = jsonToolElements.formattedOutput.value;
+  if (!formattedText.trim()) {
+    showToast("没有可导出的格式化 JSON", true);
+    return;
+  }
+
+  try {
+    // 导出前再次校验右侧内容，防止复制或未来改动让无效文本被保存成 JSON 文件。
+    JSON.parse(formattedText);
+  } catch (error) {
+    showToast("格式化结果不是有效 JSON，无法导出", true);
+    return;
+  }
+
+  const blob = new Blob([formattedText], { type: "application/json;charset=utf-8" });
+  const downloadUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = downloadUrl;
+  link.download = createJsonExportFileName();
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(downloadUrl);
+  showToast("JSON 已导出");
+}
+
+function createJsonExportFileName() {
+  const timestamp = new Date()
+    .toISOString()
+    .replaceAll(":", "-")
+    .replace(/\.\d{3}Z$/, "");
+
+  return `formatted-json-${timestamp}.json`;
+}
+
+// 进制转换工具函数
+function handleDecimalToHex() {
+  const input = converterElements.decimalInput.value.trim();
+  if (!input) {
+    showToast("请输入 10 进制数", true);
+    return;
+  }
+
+  try {
+    // 支持空格分隔的多个字节
+    const decimalBytes = input.split(/\s+/).filter(Boolean);
+    const hexBytes = decimalBytes.map((decimal) => {
+      const num = Number.parseInt(decimal, 10);
+      if (Number.isNaN(num)) {
+        throw new Error(`无效的 10 进制数：${decimal}`);
+      }
+      if (num < 0 || num > 255) {
+        throw new Error(`数值超出字节范围 (0-255): ${decimal}`);
+      }
+      return "0x" + num.toString(16).toUpperCase().padStart(2, "0");
+    });
+
+    converterElements.hexOutput.value = hexBytes.join(" ");
+    showToast("转换成功");
+  } catch (error) {
+    converterElements.hexOutput.value = "";
+    showToast(error.message || "转换失败", true);
+  }
+}
+
+function handleHexToDecimal() {
+  const input = converterElements.hexInput.value.trim();
+  if (!input) {
+    showToast("请输入 16 进制数", true);
+    return;
+  }
+
+  try {
+    // 支持空格分隔的多个字节
+    const hexBytes = input.split(/\s+/).filter(Boolean);
+    const decimalBytes = hexBytes.map((hex) => {
+      // 移除可能的前缀 0x 或 0X
+      const cleanHex = hex.replace(/^0x/i, "");
+      const num = Number.parseInt(cleanHex, 16);
+      if (Number.isNaN(num)) {
+        throw new Error(`无效的 16 进制数：${hex}`);
+      }
+      if (num < 0 || num > 255) {
+        throw new Error(`数值超出字节范围 (0-255): ${hex}`);
+      }
+      return String(num);
+    });
+
+    converterElements.decimalOutput.value = decimalBytes.join(" ");
+    showToast("转换成功");
+  } catch (error) {
+    converterElements.decimalOutput.value = "";
+    showToast(error.message || "转换失败", true);
+  }
+}
+
+// XOR 校验计算函数
+function handleCalcXOR() {
+  const input = converterElements.xorHexInput.value.trim();
+  if (!input) {
+    showToast("请输入 16 进制字节数组", true);
+    return;
+  }
+
+  try {
+    // 处理输入：支持空格分隔或连续输入
+    // 先尝试按空格分隔
+    let hexBytes = input.split(/\s+/).filter(Boolean);
+
+    // 如果没有空格，且长度是偶数，则按每两个字符分割
+    if (hexBytes.length === 1 && hexBytes[0].length % 2 === 0) {
+      const continuousHex = hexBytes[0];
+      hexBytes = [];
+      for (let i = 0; i < continuousHex.length; i += 2) {
+        hexBytes.push(continuousHex.substring(i, i + 2));
+      }
+    }
+
+    // 逐字节异或计算
+    let xorResult = 0;
+    for (const hex of hexBytes) {
+      const cleanHex = hex.replace(/^0x/i, "");
+      const num = Number.parseInt(cleanHex, 16);
+      if (Number.isNaN(num)) {
+        throw new Error(`无效的 16 进制数：${hex}`);
+      }
+      if (num < 0 || num > 255) {
+        throw new Error(`数值超出字节范围 (0-255): ${hex}`);
+      }
+      xorResult ^= num; // 逐字节异或
+    }
+
+    // 显示结果（16 进制和 10 进制）
+    const hexResult = xorResult.toString(16).toUpperCase().padStart(2, "0");
+    const decimalResult = String(xorResult);
+    converterElements.xorResultOutput.value = `16 进制：${hexResult}\n10 进制：${decimalResult}`;
+    showToast(`XOR 校验计算成功：0x${hexResult}`);
+  } catch (error) {
+    converterElements.xorResultOutput.value = "";
+    showToast(error.message || "XOR 计算失败", true);
+  }
 }
 
 bootstrap().catch((error) => {

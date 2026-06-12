@@ -349,12 +349,17 @@
           </div>
 
           <div class="lan-scan-form">
-            <div class="lan-range-field">
-              <label for="lan-ip-range-input">IP 段</label>
-              <div class="lan-scan-control-row">
+            <div class="lan-scan-control-row">
+              <div class="lan-scan-input-group">
+                <label for="lan-ip-range-input">IP 段</label>
                 <input id="lan-ip-range-input" type="text" placeholder="例如：10.0.3.1-10.0.3.254" />
-                <button id="lan-start-scan-button" class="primary-button" type="button">开始扫描</button>
               </div>
+              <button id="lan-start-scan-button" class="primary-button" type="button">开始扫描</button>
+              <div class="lan-scan-input-group">
+                <label for="lan-port-input">端口</label>
+                <input id="lan-port-input" type="number" placeholder="1883" min="1" max="65535" />
+              </div>
+              <button id="lan-port-scan-button" class="secondary-button" type="button">扫描端口</button>
             </div>
           </div>
 
@@ -406,6 +411,7 @@
                     <th>设备类型</th>
                     <th>IP 地址</th>
                     <th>MAC 地址</th>
+                    <th>端口状态</th>
                   </tr>
                 </thead>
                 <tbody id="lan-device-table-body"></tbody>

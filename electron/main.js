@@ -694,6 +694,31 @@ class MqttService {
     return this.getState();
   }
 
+  async checkPortOpen(ip, port) {
+    return new Promise((resolve) => {
+      const timeout = 1000;
+      const socket = new net.Socket();
+      socket.setTimeout(timeout);
+
+      socket.on('connect', () => {
+        socket.destroy();
+        resolve(true);
+      });
+
+      socket.on('timeout', () => {
+        socket.destroy();
+        resolve(false);
+      });
+
+      socket.on('error', () => {
+        socket.destroy();
+        resolve(false);
+      });
+
+      socket.connect(port, ip);
+    });
+  }
+
   async scanLan(ipRange) {
     if (this.activeLanScan) {
       throw new Error("局域网扫描正在进行中");
@@ -862,6 +887,20 @@ async function runConcurrent(items, limit, worker) {
 }
 
 async function scanLanHost(ip) {
+  const localEntry = getLocalIPv4Entry(ip);
+  if (localEntry) {
+    // 本机 IP 通常不会出现在本机 ARP 表里，直接从网卡信息补齐，避免扫描结果漏掉本机。
+    const hostname = os.hostname() || "本机";
+    return {
+      hostname,
+      type: "本机",
+      ip: localEntry.address,
+      mac: localEntry.mac,
+      isNew: true,
+      discoveredAt: new Date().toISOString(),
+    };
+  }
+
   await pingHost(ip);
   const mac = await getArpMac(ip);
   if (!mac) {
@@ -969,15 +1008,42 @@ function sortLanScanDevices(devices) {
 }
 
 function getLocalIPv4() {
+  const entries = getLocalIPv4Entries();
+  return entries[0]?.address || "未找到";
+}
+
+function getLocalIPv4Entry(ip) {
+  const targetIp = String(ip || "").trim();
+  if (!targetIp) {
+    return null;
+  }
+
+  return getLocalIPv4Entries().find((entry) => entry.address === targetIp) || null;
+}
+
+function getLocalIPv4Entries() {
   const interfaces = os.networkInterfaces();
-  for (const entries of Object.values(interfaces)) {
-    for (const entry of entries || []) {
+  const localEntries = [];
+  for (const interfaceEntries of Object.values(interfaces)) {
+    for (const entry of interfaceEntries || []) {
       if (entry.family === "IPv4" && !entry.internal) {
-        return entry.address;
+        localEntries.push({
+          address: entry.address,
+          mac: normalizeMacAddress(entry.mac),
+        });
       }
     }
   }
-  return "未找到";
+  return localEntries;
+}
+
+function normalizeMacAddress(mac) {
+  const value = String(mac || "").trim();
+  if (!value || value === "00:00:00:00:00:00") {
+    return "";
+  }
+
+  return value.replaceAll("-", ":").toUpperCase();
 }
 
 function normalizeIpAddress(address) {
@@ -1260,6 +1326,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle("lan-scan:start", async (_event, ipRange) => {
     return mqttService.scanLan(String(ipRange || "").trim());
+  });
+
+  ipcMain.handle("lan-scan:check-port", async (_event, ip, port) => {
+    return mqttService.checkPortOpen(ip, port);
   });
 }
 

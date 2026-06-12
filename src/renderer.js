@@ -32,6 +32,8 @@ const state = {
     isScanning: false,
     filter: "all",
     search: "",
+    isPortScanning: false,
+    scanPort: 0,
   },
 };
 
@@ -99,6 +101,8 @@ const elements = {
   lanSearchInput: document.querySelector("#lan-search-input"),
   lanFilterTabs: document.querySelector("#lan-filter-tabs"),
   lanDeviceTableBody: document.querySelector("#lan-device-table-body"),
+  lanPortInput: document.querySelector("#lan-port-input"),
+  lanPortScanButton: document.querySelector("#lan-port-scan-button"),
 };
 
 // 进制转换工具元素（延迟初始化）
@@ -229,6 +233,13 @@ function bindEvents() {
     if (event.key === "Enter") {
       event.preventDefault();
       handleLanScanStart();
+    }
+  });
+  elements.lanPortScanButton.addEventListener("click", handleLanPortScanStart);
+  elements.lanPortInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      handleLanPortScanStart();
     }
   });
   elements.lanDeviceTableBody.addEventListener("dblclick", async (event) => {
@@ -1710,15 +1721,71 @@ async function handleLanScanStart() {
   }
 }
 
+async function handleLanPortScanStart() {
+  const port = Number(elements.lanPortInput.value);
+  if (!port || port < 1 || port > 65535) {
+    showToast("请输入有效的端口号（1-65535）", true);
+    return;
+  }
+
+  if (state.lanScan.devices.length === 0) {
+    showToast("请先扫描局域网获取设备列表", true);
+    return;
+  }
+
+  try {
+    state.lanScan = {
+      ...state.lanScan,
+      isPortScanning: true,
+      scanPort: port,
+    };
+    renderLanScan();
+
+    for (let i = 0; i < state.lanScan.devices.length; i++) {
+      const device = state.lanScan.devices[i];
+      const isOpen = await checkPortOpen(device.ip, port);
+      device.portStatus = isOpen ? "open" : "closed";
+      device.scanPort = port;
+      renderLanScan();
+    }
+
+    state.lanScan.isPortScanning = false;
+    renderLanScan();
+    const openCount = state.lanScan.devices.filter(d => d.portStatus === "open").length;
+    showToast(`端口扫描完成，发现 ${openCount} 台设备开放端口 ${port}`);
+  } catch (error) {
+    state.lanScan.isPortScanning = false;
+    renderLanScan();
+    showToast(error.message || "端口扫描失败", true);
+  }
+}
+
+function checkPortOpen(ip, port) {
+  return window.mqttApi.checkPortOpen(ip, port);
+}
+
 function renderLanScan() {
   if (!elements.lanDeviceTableBody) {
     return;
   }
 
-  if (state.lanScan.ipRange && elements.lanIpRangeInput.value !== state.lanScan.ipRange) {
+  const defaultLanRange = getDefaultLanRange(state.localIp);
+  if (
+    state.lanScan.ipRange &&
+    isIpRangeContainingIp(state.lanScan.ipRange, state.localIp) &&
+    elements.lanIpRangeInput.value !== state.lanScan.ipRange
+  ) {
     elements.lanIpRangeInput.value = state.lanScan.ipRange;
   } else if (!elements.lanIpRangeInput.value && state.localIp && state.localIp !== "未找到") {
-    elements.lanIpRangeInput.value = getDefaultLanRange(state.localIp);
+    elements.lanIpRangeInput.value = defaultLanRange;
+  } else if (
+    elements.lanIpRangeInput.value === state.lanScan.ipRange &&
+    state.lanScan.ipRange &&
+    defaultLanRange &&
+    !isIpRangeContainingIp(state.lanScan.ipRange, state.localIp)
+  ) {
+    // 本机 IP 变化后，历史扫描网段可能还停留在旧网段；自动切回当前网段，避免直接扫描时漏掉本机。
+    elements.lanIpRangeInput.value = defaultLanRange;
   }
 
   const devices = state.lanScan.devices;
@@ -1734,6 +1801,8 @@ function renderLanScan() {
   elements.lanProgressText.textContent = `${Math.min(100, Math.max(0, state.lanScan.percent || 0))}%`;
   elements.lanStartScanButton.disabled = state.lanScan.isScanning;
   elements.lanStartScanButton.textContent = state.lanScan.isScanning ? "扫描中..." : "开始扫描";
+  elements.lanPortScanButton.disabled = state.lanScan.isPortScanning;
+  elements.lanPortScanButton.textContent = state.lanScan.isPortScanning ? "扫描中..." : "扫描端口";
   elements.lanScanSummary.textContent = getLanScanSummaryText();
 
   elements.lanFilterTabs.querySelectorAll("[data-lan-filter]").forEach((button) => {
@@ -1741,20 +1810,39 @@ function renderLanScan() {
   });
 
   if (!filteredDevices.length) {
-    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="4">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
+    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="5">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
     return;
   }
 
-  elements.lanDeviceTableBody.innerHTML = filteredDevices.map((device) => `
-    <tr title="双击复制设备信息" data-lan-device="${escapeHtml(serializeLanDevice(device))}">
-      <td>
-        <span class="lan-host-cell">${device.isNew ? '<span class="lan-new-dot"></span>' : ""}<span>${escapeHtml(device.hostname)}</span></span>
-      </td>
-      <td>${escapeHtml(device.type)}</td>
-      <td>${escapeHtml(device.ip)}</td>
-      <td>${escapeHtml(device.mac || "未知")}</td>
-    </tr>
-  `).join("");
+  elements.lanDeviceTableBody.innerHTML = filteredDevices.map((device) => {
+    const portStatus = device.portStatus;
+    const scanPort = device.scanPort;
+    let portStatusText = "-";
+    let portStatusClass = "";
+
+    if (state.lanScan.isPortScanning) {
+      portStatusText = "扫描中...";
+      portStatusClass = "lan-port-scanning";
+    } else if (portStatus === "open") {
+      portStatusText = `<span class="lan-port-open">✓ ${scanPort}</span>`;
+      portStatusClass = "lan-port-open-cell";
+    } else if (portStatus === "closed") {
+      portStatusText = `<span class="lan-port-closed">✗ ${scanPort}</span>`;
+      portStatusClass = "lan-port-closed-cell";
+    }
+
+    return `
+      <tr title="双击复制设备信息" data-lan-device="${escapeHtml(serializeLanDevice(device))}">
+        <td>
+          <span class="lan-host-cell">${device.isNew ? '<span class="lan-new-dot"></span>' : ""}<span>${escapeHtml(device.hostname)}</span></span>
+        </td>
+        <td>${escapeHtml(device.type)}</td>
+        <td>${escapeHtml(device.ip)}</td>
+        <td>${escapeHtml(device.mac || "未知")}</td>
+        <td class="${portStatusClass}">${portStatusText}</td>
+      </tr>
+    `;
+  }).join("");
 }
 
 function getLanScanSummaryText() {
@@ -1797,6 +1885,43 @@ function getDefaultLanRange(localIp) {
   }
 
   return `${parts.slice(0, 3).join(".")}.1-${parts.slice(0, 3).join(".")}.254`;
+}
+
+function isIpRangeContainingIp(ipRange, ip) {
+  const target = ipv4ToNumber(ip);
+  if (target === null) {
+    return false;
+  }
+
+  const range = parseIpRange(ipRange);
+  return Boolean(range && target >= range.start && target <= range.end);
+}
+
+function parseIpRange(input) {
+  const text = String(input || "").trim();
+  const match = text.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(?:(\d{1,3}(?:\.\d{1,3}){3})|(\d{1,3}))$/);
+  if (!match) {
+    return null;
+  }
+
+  const startIp = match[1];
+  const endIp = match[2] || `${startIp.split(".").slice(0, 3).join(".")}.${match[3]}`;
+  const start = ipv4ToNumber(startIp);
+  const end = ipv4ToNumber(endIp);
+  if (start === null || end === null || end < start) {
+    return null;
+  }
+
+  return { start, end };
+}
+
+function ipv4ToNumber(ip) {
+  const parts = String(ip).split(".").map((part) => Number.parseInt(part, 10));
+  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part) || part < 0 || part > 255)) {
+    return null;
+  }
+
+  return parts.reduce((total, part) => (total << 8) + part, 0) >>> 0;
 }
 
 function serializeLanDevice(device) {

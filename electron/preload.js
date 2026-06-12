@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("mqttApi", {
   removeSubscription: (topic) => ipcRenderer.invoke("mqtt:remove-subscription", topic),
   publish: (payload) => ipcRenderer.invoke("mqtt:publish", payload),
   startLanScan: (ipRange) => ipcRenderer.invoke("lan-scan:start", ipRange),
+  checkPortOpen: (ip, port) => ipcRenderer.invoke("lan-scan:check-port", ip, port),
   saveFavorites: (favorites) => ipcRenderer.invoke("favorites:save", favorites),
   notifyRendererReady: () => ipcRenderer.send("app:renderer-ready"),
   onLanScanProgress: (handler) => {

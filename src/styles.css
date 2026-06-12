@@ -473,6 +473,9 @@ textarea {
 .lan-scan-form .primary-button {
   min-width: 112px;
   min-height: 42px;
+  /* IP 段输入框和按钮需要保持同一行，避免“开始扫描”在窄屏下断行。 */
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .lan-stat-grid {
@@ -2010,17 +2013,12 @@ body.is-resizing-layout {
     bottom: 18px;
   }
 
-  .lan-scan-header,
-  .lan-scan-form {
+  .lan-scan-header {
     grid-template-columns: 1fr;
   }
 
   .lan-scan-header {
     flex-direction: column;
-  }
-
-  .lan-scan-form .primary-button {
-    width: 100%;
   }
 
   .lan-stat-grid {

@@ -459,20 +459,51 @@ textarea {
 }
 
 .lan-scan-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 10px;
   padding: 16px;
 }
 
 .lan-range-field {
-  margin-bottom: 0;
+  min-width: 0;
+}
+
+.lan-range-field label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.lan-scan-control-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lan-scan-control-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid rgba(39, 54, 51, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.lan-scan-control-row input:focus {
+  border-color: rgba(15, 118, 110, 0.52);
+  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.1);
+  /* 这里需要和“开始扫描”按钮底部对齐，避免聚焦时输入框上移导致看起来不在一行。 */
+  transform: none;
 }
 
 .lan-scan-form .primary-button {
   min-width: 112px;
-  min-height: 42px;
+  min-height: 44px;
   /* IP 段输入框和按钮需要保持同一行，避免“开始扫描”在窄屏下断行。 */
   flex-shrink: 0;
   white-space: nowrap;

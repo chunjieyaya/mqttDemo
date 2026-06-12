@@ -349,11 +349,13 @@
           </div>
 
           <div class="lan-scan-form">
-            <label class="field lan-range-field">
-              <span>IP 段</span>
-              <input id="lan-ip-range-input" type="text" placeholder="例如：10.0.3.1-10.0.3.254" />
-            </label>
-            <button id="lan-start-scan-button" class="primary-button" type="button">开始扫描</button>
+            <div class="lan-range-field">
+              <label for="lan-ip-range-input">IP 段</label>
+              <div class="lan-scan-control-row">
+                <input id="lan-ip-range-input" type="text" placeholder="例如：10.0.3.1-10.0.3.254" />
+                <button id="lan-start-scan-button" class="primary-button" type="button">开始扫描</button>
+              </div>
+            </div>
           </div>
 
           <div class="lan-stat-grid">

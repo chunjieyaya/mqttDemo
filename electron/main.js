@@ -1034,7 +1034,25 @@ function getLocalIPv4Entries() {
       }
     }
   }
-  return localEntries;
+  return localEntries.sort(compareLocalIPv4Entries);
+}
+
+function compareLocalIPv4Entries(left, right) {
+  return getLocalIPv4Priority(left.address) - getLocalIPv4Priority(right.address);
+}
+
+function getLocalIPv4Priority(address) {
+  const value = String(address || "");
+  if (value.startsWith("169.254.")) {
+    // 169.254.x.x 是 Windows 在 DHCP 不可用时分配的链路本地地址，只在没有其它可用 IPv4 时兜底。
+    return 30;
+  }
+
+  if (value.startsWith("10.") || value.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[0-1])\./.test(value)) {
+    return 10;
+  }
+
+  return 20;
 }
 
 function normalizeMacAddress(mac) {

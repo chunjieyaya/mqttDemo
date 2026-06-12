@@ -705,6 +705,7 @@ textarea {
   display: grid;
   grid-template-columns: var(--sidebar-width) 12px minmax(0, 1fr);
   gap: 10px;
+  height: calc(100vh - 36px);
   min-height: calc(100vh - 36px);
 }
 
@@ -775,6 +776,8 @@ body.is-resizing-layout {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
+  min-height: 0;
 }
 
 .brand-card,
@@ -1292,8 +1295,11 @@ body.is-resizing-layout {
 }
 
 .log-panel {
-  flex: 1;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
   min-height: 320px;
+  min-width: 0;
 }
 
 .filter-bar {
@@ -1323,10 +1329,10 @@ body.is-resizing-layout {
 
 .log-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 10px;
-  min-height: 260px;
-  max-height: 420px;
+  min-height: 0;
   overflow: auto;
 }
 

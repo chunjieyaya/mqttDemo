@@ -1770,6 +1770,8 @@ function renderLanScan() {
   }
 
   const defaultLanRange = getDefaultLanRange(state.localIp);
+  // 只在输入框为空时自动填默认网段。扫描过程中 renderLanScan 会被进度事件反复触发，
+  // 不能用本机 IP 推导出的网段覆盖用户刚手动输入的扫描范围。
   if (
     state.lanScan.ipRange &&
     isIpRangeContainingIp(state.lanScan.ipRange, state.localIp) &&
@@ -1777,14 +1779,6 @@ function renderLanScan() {
   ) {
     elements.lanIpRangeInput.value = state.lanScan.ipRange;
   } else if (!elements.lanIpRangeInput.value && state.localIp && state.localIp !== "未找到") {
-    elements.lanIpRangeInput.value = defaultLanRange;
-  } else if (
-    elements.lanIpRangeInput.value === state.lanScan.ipRange &&
-    state.lanScan.ipRange &&
-    defaultLanRange &&
-    !isIpRangeContainingIp(state.lanScan.ipRange, state.localIp)
-  ) {
-    // 本机 IP 变化后，历史扫描网段可能还停留在旧网段；自动切回当前网段，避免直接扫描时漏掉本机。
     elements.lanIpRangeInput.value = defaultLanRange;
   }
 

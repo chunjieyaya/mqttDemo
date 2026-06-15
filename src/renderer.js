@@ -9,6 +9,8 @@ const state = {
   configPath: "",
   subscriptions: [],
   logs: [],
+  pendingLogs: [],
+  isLogPaused: false,
   publishHistory: [],
   favorites: [],
   formattedLogKeys: new Set(),
@@ -74,10 +76,12 @@ const elements = {
   logCount: document.querySelector("#log-count"),
   autoScrollCheckbox: document.querySelector("#auto-scroll-checkbox"),
   clearLogsButton: document.querySelector("#clear-logs-button"),
+  pauseLogsButton: document.querySelector("#pause-logs-button"),
   publishTopicInput: document.querySelector("#publish-topic-input"),
   publishTypeSelect: document.querySelector("#publish-type-select"),
   publishMessageInput: document.querySelector("#publish-message-input"),
   publishButton: document.querySelector("#publish-button"),
+  publishFormatButton: document.querySelector("#publish-format-button"),
   publishTabs: document.querySelector("#publish-tabs"),
   publishComposePanel: document.querySelector("#publish-compose-panel"),
   publishHistoryPanel: document.querySelector("#publish-history-panel"),
@@ -178,9 +182,14 @@ function bindEvents() {
 
   elements.clearLogsButton.addEventListener("click", () => {
     state.logs = [];
+    // 暂停期间的消息只是不打印，清空日志时也要一起清掉，避免恢复接收后旧消息重新出现。
+    state.pendingLogs = [];
+    state.formattedLogKeys.clear();
     renderLogs();
     showToast("日志已清空");
   });
+
+  elements.pauseLogsButton.addEventListener("click", handleLogPauseToggle);
 
   elements.connectionModeTabs.querySelectorAll("[data-mode]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -190,6 +199,7 @@ function bindEvents() {
   });
 
   elements.publishButton.addEventListener("click", handlePublish);
+  elements.publishFormatButton.addEventListener("click", handlePublishFormat);
   elements.logList.addEventListener("click", handleLogListClick);
   elements.publishHistoryList.addEventListener("click", handlePublishHistoryClick);
   elements.publishHistorySearchInput.addEventListener("input", () => {
@@ -433,6 +443,11 @@ async function bootstrap() {
   });
 
   window.mqttApi.onLog((payload) => {
+    if (state.isLogPaused) {
+      state.pendingLogs.push(payload);
+      return;
+    }
+
     state.logs.unshift(payload);
     renderLogs();
   });
@@ -496,6 +511,7 @@ function renderAll() {
   renderFilterTopics();
   renderPublishTopics();
   renderPublishTabs();
+  renderLogPauseButton();
   renderLogs();
   renderLanScan();
 }
@@ -882,6 +898,25 @@ function renderLogs() {
   if (elements.autoScrollCheckbox.checked && filteredLogs.length > 0) {
     elements.logList.scrollTop = 0;
   }
+}
+
+function renderLogPauseButton() {
+  elements.pauseLogsButton.textContent = state.isLogPaused ? "接收" : "暂停";
+  elements.pauseLogsButton.classList.toggle("paused", state.isLogPaused);
+  elements.pauseLogsButton.setAttribute("aria-pressed", String(state.isLogPaused));
+}
+
+function handleLogPauseToggle() {
+  state.isLogPaused = !state.isLogPaused;
+
+  if (!state.isLogPaused && state.pendingLogs.length) {
+    // pendingLogs 按接收时间从旧到新保存；恢复时反转后插到顶部，保持日志列表“最新在最上面”。
+    state.logs.unshift(...state.pendingLogs.reverse());
+    state.pendingLogs = [];
+    renderLogs();
+  }
+
+  renderLogPauseButton();
 }
 
 function getFilteredLogs() {
@@ -1481,6 +1516,23 @@ async function handlePublish() {
     showToast(error.message || "发送失败", true);
   } finally {
     elements.publishButton.disabled = false;
+  }
+}
+
+function handlePublishFormat() {
+  const rawText = elements.publishMessageInput.value.trim();
+  if (!rawText) {
+    showToast("请输入要格式化的消息内容", true);
+    return;
+  }
+
+  try {
+    // 只在内容本身是合法 JSON 时改写输入框，避免把普通文本、Base64 或十六进制消息误处理。
+    const parsed = JSON.parse(rawText);
+    elements.publishMessageInput.value = JSON.stringify(parsed, null, 2);
+    showToast("消息内容已格式化");
+  } catch (error) {
+    showToast(`消息内容不是有效 JSON：${error.message}`, true);
   }
 }
 

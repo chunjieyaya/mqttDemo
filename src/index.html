@@ -162,6 +162,7 @@
           <h2>消息日志</h2>
           <div class="log-controls">
             <button id="clear-logs-button" class="ghost-button">清空日志</button>
+            <button id="pause-logs-button" class="secondary-button" type="button">暂停</button>
             <label class="checkbox-field">
               <input id="auto-scroll-checkbox" type="checkbox" checked>
               <span>自动滚动</span>
@@ -226,7 +227,10 @@
           </label>
 
           <div class="action-row">
-            <button id="publish-button" class="primary-button">发送消息</button>
+            <div class="publish-action-buttons">
+              <button id="publish-button" class="primary-button">发送消息</button>
+              <button id="publish-format-button" class="secondary-button" type="button">格式化</button>
+            </div>
             <p id="publish-hint" class="muted-text">Base64 和十六进制会在主进程转换为二进制载荷。</p>
           </div>
         </div>

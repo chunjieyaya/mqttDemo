@@ -835,6 +835,13 @@ body.is-resizing-layout {
   margin-bottom: 13px;
 }
 
+.publish-action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .hero-card {
   display: flex;
   align-items: flex-start;
@@ -939,6 +946,11 @@ body.is-resizing-layout {
 .ghost-button {
   background: rgba(157, 43, 43, 0.08);
   color: var(--danger);
+}
+
+.secondary-button.paused {
+  background: rgba(180, 83, 9, 0.14);
+  color: #92400e;
 }
 
 .primary-button:hover,

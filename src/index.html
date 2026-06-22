@@ -500,7 +500,22 @@
                 </div>
               </div>
 
-              <div id="network-log-list" class="log-list"></div>
+              <div class="publish-tabs" id="network-tabs">
+                <button type="button" class="publish-tab active" data-network-tab="history">历史日志</button>
+                <button type="button" class="publish-tab" data-network-tab="favorites">收藏</button>
+              </div>
+
+              <div id="network-history-panel" class="publish-tab-panel active">
+                <div id="network-log-list" class="log-list"></div>
+              </div>
+
+              <div id="network-favorites-panel" class="publish-tab-panel">
+                <label class="field publish-favorites-search">
+                  <span>搜索备注</span>
+                  <input id="network-favorites-search-input" type="search" placeholder="支持按备注、通道、端点或内容模糊搜索" />
+                </label>
+                <div id="network-favorites-list" class="publish-favorites-list network-favorites-list"></div>
+              </div>
             </section>
           </main>
         </div>

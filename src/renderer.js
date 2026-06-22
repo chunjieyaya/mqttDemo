@@ -23,6 +23,9 @@ const state = {
   publishHistorySearch: "",
   publishFavoritesSearch: "",
   editingFavoriteNoteIndex: null,
+  networkTab: "history",
+  networkFavoritesSearch: "",
+  editingNetworkFavoriteNoteIndex: null,
   activeTool: "mqtt",
   tcpClientConnected: false,
   isTcpServerRunning: false,
@@ -140,9 +143,14 @@ const elements = {
   networkMessageInput: document.querySelector("#network-message-input"),
   networkSendButton: document.querySelector("#network-send-button"),
   networkFormatButton: document.querySelector("#network-format-button"),
+  networkTabs: document.querySelector("#network-tabs"),
+  networkHistoryPanel: document.querySelector("#network-history-panel"),
+  networkFavoritesPanel: document.querySelector("#network-favorites-panel"),
   networkClearLogsButton: document.querySelector("#network-clear-logs-button"),
   networkLogCount: document.querySelector("#network-log-count"),
   networkLogList: document.querySelector("#network-log-list"),
+  networkFavoritesSearchInput: document.querySelector("#network-favorites-search-input"),
+  networkFavoritesList: document.querySelector("#network-favorites-list"),
 };
 
 // 进制转换工具元素（延迟初始化）
@@ -296,7 +304,21 @@ function bindEvents() {
   elements.networkSendButton.addEventListener("click", handleNetworkSend);
   elements.networkFormatButton.addEventListener("click", handleNetworkFormat);
   elements.networkSendChannelSelect.addEventListener("change", renderNetworkSendTargets);
+  elements.networkTabs.querySelectorAll("[data-network-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.networkTab = button.dataset.networkTab || "history";
+      state.editingNetworkFavoriteNoteIndex = null;
+      renderNetworkTabs();
+    });
+  });
   elements.networkLogList.addEventListener("click", handleNetworkLogListClick);
+  elements.networkFavoritesList.addEventListener("click", handleNetworkFavoritesClick);
+  elements.networkFavoritesList.addEventListener("keydown", handleNetworkFavoritesKeydown);
+  elements.networkFavoritesSearchInput.addEventListener("input", () => {
+    state.networkFavoritesSearch = elements.networkFavoritesSearchInput.value.trim();
+    state.editingNetworkFavoriteNoteIndex = null;
+    renderNetworkFavorites();
+  });
   elements.networkClearLogsButton.addEventListener("click", () => {
     state.networkLogs = [];
     renderNetworkLogs();
@@ -596,6 +618,7 @@ function renderAll() {
   renderLogs();
   renderNetworkState();
   renderNetworkLogs();
+  renderNetworkTabs();
   renderLanScan();
 }
 

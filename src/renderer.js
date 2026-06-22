@@ -1243,6 +1243,144 @@ function renderNetworkTabs() {
   }
 }
 
+function renderHttpState() {
+  setStatusBadge(elements.httpServerBadge, state.isHttpServerRunning, state.isHttpServerRunning ? "运行中" : "未启动");
+  elements.httpServerToggleButton.textContent = state.isHttpServerRunning ? "停止服务" : "启动服务";
+  elements.httpServerToggleButton.className = state.isHttpServerRunning ? "ghost-button" : "secondary-button";
+  elements.httpServerStatusText.textContent = state.isHttpServerRunning
+    ? `HTTP 服务已启动：http://${state.localIp}:${elements.httpServerPortInput.value || "8080"}`
+    : "HTTP 服务未启动";
+}
+
+function renderHttpLogs() {
+  elements.httpLogCount.textContent = String(state.httpLogs.length);
+
+  if (!state.httpLogs.length) {
+    elements.httpLogList.innerHTML = '<div class="log-empty">暂无 HTTP 请求日志</div>';
+    return;
+  }
+
+  elements.httpLogList.innerHTML = state.httpLogs
+    .map((item, index) => {
+      const timeText = new Date(item.time).toLocaleTimeString("zh-CN", {
+        hour12: false,
+      });
+      const isSelected = index === state.selectedHttpLogIndex;
+      const method = item.method || "GET";
+      const endpoint = [item.remoteAddress, item.remotePort].filter(Boolean).join(":") || "未知来源";
+      const queryCount = Object.keys(item.query || {}).length;
+      const bodyParamCount = countHttpParamEntries(item.bodyParams);
+      const bodyLength = String(item.body || "").length;
+      const summary = [
+        queryCount ? `Query ${queryCount}` : "",
+        bodyParamCount ? `参数 ${bodyParamCount}` : "",
+        bodyLength ? `Body ${bodyLength} 字符` : "",
+      ].filter(Boolean).join(" · ") || "无参数";
+
+      return `
+        <button type="button" class="http-log-item${isSelected ? " active" : ""}" data-http-log-index="${index}">
+          <span class="http-log-method">${escapeHtml(method)}</span>
+          <span class="http-log-main">
+            <strong title="${escapeHtml(item.url || "/")}">${escapeHtml(item.url || "/")}</strong>
+            <small>${escapeHtml(timeText)} · ${escapeHtml(endpoint)} · ${escapeHtml(summary)}</small>
+          </span>
+        </button>
+      `;
+    })
+    .join("");
+
+  elements.httpLogList.scrollTop = 0;
+}
+
+function renderHttpRequestDetail() {
+  const item = state.httpLogs[state.selectedHttpLogIndex];
+  if (!item) {
+    elements.httpRequestDetail.innerHTML = '<div class="log-empty">暂无请求，启动服务后访问对应端口。</div>';
+    return;
+  }
+
+  const endpoint = [item.remoteAddress, item.remotePort].filter(Boolean).join(":") || "未知来源";
+  const queryHtml = renderHttpObjectTable(item.query, "暂无 Query 参数");
+  const bodyParamsHtml = renderHttpObjectTable(item.bodyParams, "暂无可解析 Body 参数");
+  const headersHtml = renderHttpObjectTable(item.headers, "暂无请求头");
+  const bodyText = String(item.body || "");
+
+  elements.httpRequestDetail.innerHTML = `
+    <div class="http-detail-summary">
+      <div>
+        <span>请求类型</span>
+        <strong>${escapeHtml(item.method || "GET")}</strong>
+      </div>
+      <div>
+        <span>请求路径</span>
+        <strong title="${escapeHtml(item.url || "/")}">${escapeHtml(item.path || item.url || "/")}</strong>
+      </div>
+      <div>
+        <span>来源</span>
+        <strong>${escapeHtml(endpoint)}</strong>
+      </div>
+      <div>
+        <span>时间</span>
+        <strong>${escapeHtml(formatDateTime(item.time))}</strong>
+      </div>
+    </div>
+
+    <div class="http-detail-section">
+      <h3>Query 参数</h3>
+      ${queryHtml}
+    </div>
+    <div class="http-detail-section">
+      <h3>Body 参数</h3>
+      ${bodyParamsHtml}
+    </div>
+    <div class="http-detail-section">
+      <h3>Headers</h3>
+      ${headersHtml}
+    </div>
+    <div class="http-detail-section">
+      <h3>原始 Body</h3>
+      <pre class="http-body-preview">${escapeHtml(bodyText || "无请求体")}</pre>
+    </div>
+  `;
+}
+
+function renderHttpObjectTable(value, emptyText) {
+  const rows = flattenHttpObject(value);
+  if (!rows.length) {
+    return `<div class="http-empty">${escapeHtml(emptyText)}</div>`;
+  }
+
+  return `
+    <div class="http-param-table">
+      ${rows.map(([key, rowValue]) => `
+        <div class="http-param-row">
+          <span title="${escapeHtml(key)}">${escapeHtml(key)}</span>
+          <code title="${escapeHtml(rowValue)}">${escapeHtml(rowValue)}</code>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function flattenHttpObject(value, prefix = "") {
+  if (!value || typeof value !== "object") {
+    return [];
+  }
+
+  return Object.entries(value).flatMap(([key, item]) => {
+    const nextKey = prefix ? `${prefix}.${key}` : key;
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      return flattenHttpObject(item, nextKey);
+    }
+
+    return [[nextKey, Array.isArray(item) ? JSON.stringify(item) : String(item ?? "")]];
+  });
+}
+
+function countHttpParamEntries(value) {
+  return flattenHttpObject(value).length;
+}
+
 function renderNetworkFavorites() {
   const hasNetworkFavorites = state.favorites.some(isNetworkFavoriteItem);
   if (!hasNetworkFavorites) {
@@ -2395,6 +2533,38 @@ async function handleUdpServerToggle() {
   }
 }
 
+async function handleHttpServerToggle() {
+  try {
+    elements.httpServerToggleButton.disabled = true;
+
+    if (state.isHttpServerRunning) {
+      await window.mqttApi.stopHttpServer();
+      showToast("HTTP 服务已停止");
+      return;
+    }
+
+    await window.mqttApi.startHttpServer({
+      port: getPortValue(elements.httpServerPortInput, 8080),
+    });
+    showToast("HTTP 服务已启动");
+  } catch (error) {
+    showToast(error.message || "HTTP 服务操作失败", true);
+  } finally {
+    elements.httpServerToggleButton.disabled = false;
+  }
+}
+
+function handleHttpLogListClick(event) {
+  const button = event.target.closest("[data-http-log-index]");
+  if (!button) {
+    return;
+  }
+
+  state.selectedHttpLogIndex = Number(button.dataset.httpLogIndex);
+  renderHttpLogs();
+  renderHttpRequestDetail();
+}
+
 async function handleNetworkSend() {
   const channel = elements.networkSendChannelSelect.value;
   const payload = {
@@ -2687,6 +2857,7 @@ function getConnectionPayload() {
     udpClientPort: Number(elements.udpClientPortInput.value) || 9000,
     udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
+    httpServerListenPort: Number(elements.httpServerPortInput.value) || 8080,
     networkSendType: Number(elements.networkMessageTypeSelect.value) || 1,
     subscriptions: [...state.subscriptions],
   };
@@ -2746,6 +2917,31 @@ function normalizeNetworkLog(item) {
   }
 
   return item;
+}
+
+function normalizeHttpRequest(item) {
+  return {
+    time: item?.time || new Date().toISOString(),
+    method: String(item?.method || "GET").toUpperCase(),
+    url: String(item?.url || "/"),
+    path: String(item?.path || item?.url || "/"),
+    query: normalizePlainObject(item?.query),
+    headers: normalizePlainObject(item?.headers),
+    body: String(item?.body ?? ""),
+    bodyParams: normalizePlainObject(item?.bodyParams),
+    remoteAddress: String(item?.remoteAddress || ""),
+    remotePort: String(item?.remotePort || ""),
+    localPort: String(item?.localPort || ""),
+    contentType: String(item?.contentType || ""),
+  };
+}
+
+function normalizePlainObject(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+
+  return value;
 }
 
 function isNetworkFavoriteItem(item) {

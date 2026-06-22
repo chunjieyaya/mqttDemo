@@ -1248,7 +1248,7 @@ function renderHttpState() {
   elements.httpServerToggleButton.textContent = state.isHttpServerRunning ? "停止服务" : "启动服务";
   elements.httpServerToggleButton.className = state.isHttpServerRunning ? "ghost-button" : "secondary-button";
   elements.httpServerStatusText.textContent = state.isHttpServerRunning
-    ? `HTTP 服务已启动：http://${state.localIp}:${elements.httpServerPortInput.value || "8080"}`
+    ? `HTTP 服务已全网监听：0.0.0.0:${elements.httpServerPortInput.value || "8080"}，访问地址：http://${state.localIp}:${elements.httpServerPortInput.value || "8080"}`
     : "HTTP 服务未启动";
 }
 

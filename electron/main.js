@@ -1305,7 +1305,7 @@ class MqttService {
     this.httpServer = server;
     this.isHttpServerRunning = true;
     this.emitState();
-    this.pushSystemLog(`[HTTP 服务] 已启动，监听端口: ${listenPort}`);
+    this.pushSystemLog(`[HTTP 服务] 已启动，全网监听: 0.0.0.0:${listenPort}`);
     return this.getState();
   }
 

@@ -1054,6 +1054,7 @@ function renderNetworkLogs() {
         ? ""
         : `
           <div class="log-action-buttons">
+            <button type="button" class="network-log-favorite-button publish-history-favorite-button" data-network-log-index="${index}">${isNetworkFavorite(item) ? "★ 已收藏" : "☆ 收藏"}</button>
             <button type="button" class="network-log-edit-button log-edit-button" data-network-log-index="${index}">再次编辑</button>
             <button type="button" class="network-log-resend-button log-resend-button" data-network-log-index="${index}">再次发送</button>
           </div>
@@ -1155,6 +1156,12 @@ async function handleLogListClick(event) {
 }
 
 async function handleNetworkLogListClick(event) {
+  const favoriteButton = event.target.closest(".network-log-favorite-button");
+  if (favoriteButton) {
+    toggleNetworkFavoriteByIndex(Number(favoriteButton.dataset.networkLogIndex));
+    return;
+  }
+
   const editButton = event.target.closest(".network-log-edit-button");
   if (editButton) {
     editNetworkLogItemByIndex(Number(editButton.dataset.networkLogIndex));

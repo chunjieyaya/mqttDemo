@@ -4,6 +4,7 @@ const fs = require("fs");
 const fsPromises = require("fs/promises");
 const os = require("os");
 const net = require("net");
+const http = require("http");
 const dgram = require("dgram");
 const dns = require("dns").promises;
 const { execFile } = require("child_process");
@@ -30,6 +31,7 @@ const DEFAULT_CONFIG = {
   udpClientIpRange: "",
   udpClientLocalPort: 0,
   udpServerListenPort: 9000,
+  httpServerListenPort: 8080,
   networkSendType: 1,
   subscriptions: [],
 };
@@ -40,6 +42,7 @@ const LAN_SCAN_CONCURRENCY = 48;
 const NETWORK_BATCH_SEND_CONCURRENCY = 32;
 const TCP_BATCH_CONNECT_TIMEOUT = 1800;
 const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
+const MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024;
 
 class MqttService {
   constructor() {
@@ -60,6 +63,8 @@ class MqttService {
     this.udpClientReady = false;
     this.udpServer = null;
     this.isUdpServerRunning = false;
+    this.httpServer = null;
+    this.isHttpServerRunning = false;
     this.config = { ...DEFAULT_CONFIG };
     this.publishHistory = [];
     this.favorites = [];
@@ -196,6 +201,7 @@ class MqttService {
       udpClientIpRange: String(partialConfig.udpClientIpRange ?? this.config.udpClientIpRange ?? "").trim(),
       udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
+      httpServerListenPort: Number(partialConfig.httpServerListenPort ?? this.config.httpServerListenPort) || 8080,
       networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
       clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
       subscriptions: Array.isArray(partialConfig.subscriptions)
@@ -246,6 +252,7 @@ class MqttService {
       tcpServerClients: this.getTcpServerClientSnapshots(),
       udpClientReady: this.udpClientReady,
       isUdpServerRunning: this.isUdpServerRunning,
+      isHttpServerRunning: this.isHttpServerRunning,
       publishHistory: [...this.publishHistory],
       favorites: [...this.favorites],
       lanScan: {
@@ -1231,6 +1238,95 @@ class MqttService {
     return { sent: 1, total: 1, failed: 0 };
   }
 
+  async startHttpServer(config) {
+    const listenPort = Number(config?.port ?? this.config.httpServerListenPort) || 8080;
+
+    if (this.isHttpServerRunning) {
+      if (Number(this.config.httpServerListenPort) === listenPort) {
+        return this.getState();
+      }
+      await this.stopHttpServer();
+    }
+
+    await this.updateConfig({ httpServerListenPort: listenPort });
+
+    const server = http.createServer(async (request, response) => {
+      try {
+        const requestInfo = await collectHttpRequestInfo(request);
+        this.sendToRenderer("http:request", requestInfo);
+
+        response.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+        });
+        response.end(JSON.stringify({
+          ok: true,
+          receivedAt: requestInfo.time,
+          method: requestInfo.method,
+          path: requestInfo.path,
+        }));
+      } catch (error) {
+        const statusCode = error.code === "HTTP_BODY_TOO_LARGE" ? 413 : 500;
+        response.writeHead(statusCode, {
+          "content-type": "application/json; charset=utf-8",
+        });
+        response.end(JSON.stringify({
+          ok: false,
+          error: error.message,
+        }));
+        this.pushSystemLog(`[HTTP 服务] 请求处理失败: ${error.message}`);
+      }
+    });
+
+    await new Promise((resolve, reject) => {
+      const handleError = (error) => {
+        server.removeListener("listening", handleListening);
+        reject(error);
+      };
+
+      const handleListening = () => {
+        server.removeListener("error", handleError);
+        resolve();
+      };
+
+      server.once("error", handleError);
+      server.once("listening", handleListening);
+      server.listen(listenPort, "0.0.0.0");
+    });
+
+    server.on("error", (error) => {
+      this.pushSystemLog(`[HTTP 服务] 运行异常: ${error.message}`);
+    });
+
+    server.on("close", () => {
+      this.isHttpServerRunning = false;
+      this.emitState();
+    });
+
+    this.httpServer = server;
+    this.isHttpServerRunning = true;
+    this.emitState();
+    this.pushSystemLog(`[HTTP 服务] 已启动，监听端口: ${listenPort}`);
+    return this.getState();
+  }
+
+  async stopHttpServer() {
+    const server = this.httpServer;
+    this.httpServer = null;
+    this.isHttpServerRunning = false;
+    this.emitState();
+
+    if (!server) {
+      return this.getState();
+    }
+
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+    });
+
+    this.pushSystemLog("[HTTP 服务] 已停止");
+    return this.getState();
+  }
+
   async checkPortOpen(ip, port) {
     return new Promise((resolve) => {
       const timeout = 1000;
@@ -1356,6 +1452,80 @@ function formatReceivedPayload(buffer) {
   }
 
   return buffer.toString("utf8");
+}
+
+async function collectHttpRequestInfo(request) {
+  const bodyBuffer = await readHttpRequestBody(request);
+  const bodyText = bodyBuffer.toString("utf8");
+  const host = request.headers.host || `localhost:${request.socket.localPort || ""}`;
+  const requestUrl = new URL(request.url || "/", `http://${host}`);
+  const contentType = String(request.headers["content-type"] || "");
+  const bodyParams = parseHttpBodyParams(bodyText, contentType);
+
+  return {
+    time: new Date().toISOString(),
+    method: String(request.method || "GET").toUpperCase(),
+    url: request.url || "/",
+    path: requestUrl.pathname,
+    query: Object.fromEntries(requestUrl.searchParams.entries()),
+    headers: { ...request.headers },
+    body: bodyText,
+    bodyParams,
+    remoteAddress: normalizeIpAddress(request.socket.remoteAddress || ""),
+    remotePort: request.socket.remotePort || "",
+    localPort: request.socket.localPort || "",
+    contentType,
+  };
+}
+
+function readHttpRequestBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+
+    request.on("data", (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_HTTP_BODY_BYTES) {
+        // 主动销毁超大请求，避免调试工具被意外的大文件上传拖慢或占满内存。
+        const error = new Error(`HTTP 请求体超过 ${Math.floor(MAX_HTTP_BODY_BYTES / 1024 / 1024)}MB 限制`);
+        error.code = "HTTP_BODY_TOO_LARGE";
+        request.destroy(error);
+        reject(error);
+        return;
+      }
+
+      chunks.push(chunk);
+    });
+
+    request.on("end", () => {
+      resolve(Buffer.concat(chunks));
+    });
+
+    request.on("error", reject);
+  });
+}
+
+function parseHttpBodyParams(bodyText, contentType) {
+  const text = String(bodyText || "");
+  if (!text) {
+    return {};
+  }
+
+  const normalizedContentType = String(contentType || "").toLowerCase();
+  if (normalizedContentType.includes("application/json")) {
+    try {
+      const parsed = JSON.parse(text);
+      return parsed && typeof parsed === "object" ? parsed : { value: parsed };
+    } catch {
+      return {};
+    }
+  }
+
+  if (normalizedContentType.includes("application/x-www-form-urlencoded")) {
+    return Object.fromEntries(new URLSearchParams(text).entries());
+  }
+
+  return {};
 }
 
 function createTcpClientId(socket) {
@@ -1980,6 +2150,7 @@ function createMainWindow() {
       await mqttService.disconnectTcpClient();
       await mqttService.stopUdpServer();
       await mqttService.closeUdpClient();
+      await mqttService.stopHttpServer();
     } catch (error) {
       console.error("Failed to stop network services before window close:", error);
     } finally {
@@ -2083,6 +2254,14 @@ function registerIpcHandlers() {
 
   ipcMain.handle("udp:send-server", async (_event, payload) => {
     return mqttService.sendUdpServer(payload);
+  });
+
+  ipcMain.handle("http:start-server", async (_event, payload) => {
+    return mqttService.startHttpServer(payload);
+  });
+
+  ipcMain.handle("http:stop-server", async () => {
+    return mqttService.stopHttpServer();
   });
 
   ipcMain.handle("favorites:save", async (_event, favorites) => {

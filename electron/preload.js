@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("mqttApi", {
   startUdpServer: (payload) => ipcRenderer.invoke("udp:start-server", payload),
   stopUdpServer: () => ipcRenderer.invoke("udp:stop-server"),
   sendUdpServer: (payload) => ipcRenderer.invoke("udp:send-server", payload),
+  startHttpServer: (payload) => ipcRenderer.invoke("http:start-server", payload),
+  stopHttpServer: () => ipcRenderer.invoke("http:stop-server"),
   startLanScan: (ipRange) => ipcRenderer.invoke("lan-scan:start", ipRange),
   checkPortOpen: (ip, port) => ipcRenderer.invoke("lan-scan:check-port", ip, port),
   saveFavorites: (favorites) => ipcRenderer.invoke("favorites:save", favorites),
@@ -35,6 +37,11 @@ contextBridge.exposeInMainWorld("mqttApi", {
     const listener = (_event, payload) => handler(payload);
     ipcRenderer.on("lan-scan:done", listener);
     return () => ipcRenderer.removeListener("lan-scan:done", listener);
+  },
+  onHttpRequest: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on("http:request", listener);
+    return () => ipcRenderer.removeListener("http:request", listener);
   },
   onStateChange: (handler) => {
     const listener = (_event, payload) => handler(payload);

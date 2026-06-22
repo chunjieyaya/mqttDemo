@@ -11,6 +11,9 @@ const state = {
   logs: [],
   pendingLogs: [],
   networkLogs: [],
+  httpLogs: [],
+  isHttpServerRunning: false,
+  selectedHttpLogIndex: -1,
   isLogPaused: false,
   publishHistory: [],
   favorites: [],
@@ -160,6 +163,14 @@ const elements = {
   networkLogList: document.querySelector("#network-log-list"),
   networkFavoritesSearchInput: document.querySelector("#network-favorites-search-input"),
   networkFavoritesList: document.querySelector("#network-favorites-list"),
+  httpServerBadge: document.querySelector("#http-server-badge"),
+  httpServerPortInput: document.querySelector("#http-server-port-input"),
+  httpServerToggleButton: document.querySelector("#http-server-toggle-button"),
+  httpServerStatusText: document.querySelector("#http-server-status-text"),
+  httpClearLogsButton: document.querySelector("#http-clear-logs-button"),
+  httpLogCount: document.querySelector("#http-log-count"),
+  httpLogList: document.querySelector("#http-log-list"),
+  httpRequestDetail: document.querySelector("#http-request-detail"),
 };
 
 // 进制转换工具元素（延迟初始化）
@@ -351,6 +362,15 @@ function bindEvents() {
     renderNetworkLogs();
     showToast("TCP/UDP 日志已清空");
   });
+  elements.httpServerToggleButton.addEventListener("click", handleHttpServerToggle);
+  elements.httpLogList.addEventListener("click", handleHttpLogListClick);
+  elements.httpClearLogsButton.addEventListener("click", () => {
+    state.httpLogs = [];
+    state.selectedHttpLogIndex = -1;
+    renderHttpLogs();
+    renderHttpRequestDetail();
+    showToast("HTTP 请求日志已清空");
+  });
   elements.networkMessageInput.addEventListener("keydown", (event) => {
     if (event.ctrlKey && event.key === "Enter") {
       event.preventDefault();
@@ -456,6 +476,7 @@ function bindEvents() {
     elements.udpClientPortInput,
     elements.udpClientLocalPortInput,
     elements.udpServerPortInput,
+    elements.httpServerPortInput,
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
   });
@@ -605,6 +626,13 @@ async function bootstrap() {
     showToast(`扫描完成，发现 ${state.lanScan.devices.length} 台设备`);
   });
 
+  window.mqttApi.onHttpRequest?.((payload) => {
+    state.httpLogs.unshift(normalizeHttpRequest(payload));
+    state.selectedHttpLogIndex = 0;
+    renderHttpLogs();
+    renderHttpRequestDetail();
+  });
+
   const initialState = await window.mqttApi.getInitialState();
   applyState(initialState);
   if (!initialState.config?.clientId) {
@@ -624,6 +652,7 @@ function applyState(nextState) {
   state.tcpServerClients = Array.isArray(nextState.tcpServerClients) ? nextState.tcpServerClients : [];
   state.udpClientReady = Boolean(nextState.udpClientReady);
   state.isUdpServerRunning = Boolean(nextState.isUdpServerRunning);
+  state.isHttpServerRunning = Boolean(nextState.isHttpServerRunning);
   state.publishHistory = Array.isArray(nextState.publishHistory) ? nextState.publishHistory : [];
   state.favorites = Array.isArray(nextState.favorites) ? nextState.favorites : [];
   state.publishHistoryVisibleCount = Math.min(
@@ -658,6 +687,7 @@ function applyState(nextState) {
   elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
+  elements.httpServerPortInput.value = String(nextState.config?.httpServerListenPort || 8080);
   elements.networkMessageTypeSelect.value = String(nextState.config?.networkSendType ?? 1);
 }
 
@@ -676,6 +706,9 @@ function renderAll() {
   renderNetworkClientTargetModes();
   renderNetworkLogs();
   renderNetworkTabs();
+  renderHttpState();
+  renderHttpLogs();
+  renderHttpRequestDetail();
   renderLanScan();
 }
 

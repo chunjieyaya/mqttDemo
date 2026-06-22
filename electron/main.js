@@ -4,6 +4,7 @@ const fs = require("fs");
 const fsPromises = require("fs/promises");
 const os = require("os");
 const net = require("net");
+const dgram = require("dgram");
 const dns = require("dns").promises;
 const { execFile } = require("child_process");
 const { Aedes } = require("aedes");
@@ -18,6 +19,13 @@ const DEFAULT_CONFIG = {
   username: "",
   password: "",
   clientId: "",
+  tcpClientHost: "localhost",
+  tcpClientPort: 9000,
+  tcpServerListenPort: 9000,
+  udpClientHost: "localhost",
+  udpClientPort: 9000,
+  udpClientLocalPort: 0,
+  udpServerListenPort: 9000,
   subscriptions: [],
 };
 
@@ -35,6 +43,16 @@ class MqttService {
     this.brokerSockets = new Set();
     this.serverClients = new Map();
     this.isServerRunning = false;
+    this.tcpClient = null;
+    this.tcpClientConnected = false;
+    this.tcpServer = null;
+    this.tcpServerSockets = new Set();
+    this.tcpServerClients = new Map();
+    this.isTcpServerRunning = false;
+    this.udpClient = null;
+    this.udpClientReady = false;
+    this.udpServer = null;
+    this.isUdpServerRunning = false;
     this.config = { ...DEFAULT_CONFIG };
     this.publishHistory = [];
     this.favorites = [];
@@ -162,6 +180,11 @@ class MqttService {
       ...partialConfig,
       port: Number(partialConfig.port ?? this.config.port) || 1883,
       serverListenPort: Number(partialConfig.serverListenPort ?? this.config.serverListenPort) || 1883,
+      tcpClientPort: Number(partialConfig.tcpClientPort ?? this.config.tcpClientPort) || 9000,
+      tcpServerListenPort: Number(partialConfig.tcpServerListenPort ?? this.config.tcpServerListenPort) || 9000,
+      udpClientPort: Number(partialConfig.udpClientPort ?? this.config.udpClientPort) || 9000,
+      udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
+      udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
       clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
       subscriptions: Array.isArray(partialConfig.subscriptions)
         ? [...new Set(partialConfig.subscriptions.filter(Boolean))]
@@ -205,6 +228,12 @@ class MqttService {
       isServerRunning: this.isServerRunning,
       serverClientCount: this.serverClients.size,
       serverClients: this.getServerClientSnapshots(),
+      tcpClientConnected: this.tcpClientConnected,
+      isTcpServerRunning: this.isTcpServerRunning,
+      tcpServerClientCount: this.tcpServerClients.size,
+      tcpServerClients: this.getTcpServerClientSnapshots(),
+      udpClientReady: this.udpClientReady,
+      isUdpServerRunning: this.isUdpServerRunning,
       publishHistory: [...this.publishHistory],
       favorites: [...this.favorites],
       lanScan: {
@@ -218,6 +247,15 @@ class MqttService {
 
   getServerClientSnapshots() {
     return [...this.serverClients.values()]
+      .map((item) => ({
+        ...item,
+        durationSeconds: Math.max(0, Math.floor((Date.now() - item.connectedAtMs) / 1000)),
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id, "zh-CN"));
+  }
+
+  getTcpServerClientSnapshots() {
+    return [...this.tcpServerClients.values()]
       .map((item) => ({
         ...item,
         durationSeconds: Math.max(0, Math.floor((Date.now() - item.connectedAtMs) / 1000)),
@@ -694,6 +732,448 @@ class MqttService {
     return this.getState();
   }
 
+  async connectTcpClient(config) {
+    if (this.tcpClientConnected || this.tcpClient) {
+      await this.disconnectTcpClient();
+    }
+
+    const host = String(config?.host ?? this.config.tcpClientHost ?? "").trim();
+    const port = Number(config?.port ?? this.config.tcpClientPort) || 9000;
+    if (!host) {
+      throw new Error("请输入 TCP 服务器地址");
+    }
+
+    await this.updateConfig({
+      tcpClientHost: host,
+      tcpClientPort: port,
+    });
+
+    const socket = new net.Socket();
+    socket.setNoDelay(true);
+    this.tcpClient = socket;
+    this.tcpClientConnected = false;
+    this.pushSystemLog(`[TCP 客户端] 正在连接 ${host}:${port}...`);
+
+    await new Promise((resolve, reject) => {
+      let connecting = true;
+
+      const cleanup = () => {
+        socket.removeListener("connect", handleConnect);
+        socket.removeListener("error", handleConnectError);
+        socket.removeListener("timeout", handleTimeout);
+      };
+
+      const handleConnect = () => {
+        connecting = false;
+        cleanup();
+        this.tcpClientConnected = true;
+        this.emitState();
+        this.pushSystemLog(`[TCP 客户端] 已连接 ${host}:${port}`);
+        resolve();
+      };
+
+      const handleConnectError = (error) => {
+        if (!connecting) {
+          this.pushSystemLog(`[TCP 客户端] 连接异常: ${error.message}`);
+          return;
+        }
+
+        connecting = false;
+        cleanup();
+        this.tcpClient = null;
+        this.tcpClientConnected = false;
+        socket.destroy();
+        this.emitState();
+        reject(error);
+      };
+
+      const handleTimeout = () => {
+        handleConnectError(new Error("TCP 连接超时"));
+      };
+
+      socket.once("connect", handleConnect);
+      socket.once("error", handleConnectError);
+      socket.once("timeout", handleTimeout);
+      socket.setTimeout(5000);
+      socket.connect(port, host);
+    });
+
+    socket.setTimeout(0);
+    socket.on("data", (chunk) => {
+      this.pushLog({
+        topic: "TCP 客户端",
+        message: formatReceivedPayload(chunk),
+        isSent: false,
+        clientId: `${host}:${port}`,
+        clientIp: normalizeIpAddress(socket.remoteAddress || host),
+      });
+    });
+
+    socket.on("error", (error) => {
+      this.pushSystemLog(`[TCP 客户端] 运行异常: ${error.message}`);
+    });
+
+    socket.on("close", () => {
+      const wasConnected = this.tcpClientConnected;
+      if (this.tcpClient === socket) {
+        this.tcpClient = null;
+      }
+      this.tcpClientConnected = false;
+      this.emitState();
+      if (wasConnected) {
+        this.pushSystemLog("[TCP 客户端] 已断开");
+      }
+    });
+
+    return this.getState();
+  }
+
+  async disconnectTcpClient() {
+    const socket = this.tcpClient;
+    this.tcpClient = null;
+    this.tcpClientConnected = false;
+    this.emitState();
+
+    if (!socket) {
+      return this.getState();
+    }
+
+    await closeTcpSocket(socket);
+    this.pushSystemLog("[TCP 客户端] 已主动断开");
+    return this.getState();
+  }
+
+  async sendTcpClient(payload) {
+    if (!this.tcpClient || !this.tcpClientConnected) {
+      throw new Error("请先连接 TCP 服务器");
+    }
+
+    const messageType = Number(payload?.messageType) || 0;
+    const content = String(payload?.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+
+    await writeTcpSocket(this.tcpClient, buffer);
+    this.pushLog({
+      topic: "TCP 客户端",
+      message: content,
+      isSent: true,
+      messageType,
+      clientId: `${this.tcpClient.remoteAddress || this.config.tcpClientHost}:${this.tcpClient.remotePort || this.config.tcpClientPort}`,
+      clientIp: getLocalIPv4(),
+    });
+  }
+
+  async startTcpServer(config) {
+    const listenPort = Number(config?.port ?? this.config.tcpServerListenPort) || 9000;
+
+    if (this.isTcpServerRunning) {
+      if (Number(this.config.tcpServerListenPort) === listenPort) {
+        return this.getState();
+      }
+      await this.stopTcpServer();
+    }
+
+    await this.updateConfig({ tcpServerListenPort: listenPort });
+
+    const server = net.createServer((socket) => {
+      socket.setNoDelay(true);
+      const id = createTcpClientId(socket);
+      this.tcpServerSockets.add(socket);
+      this.tcpServerClients.set(id, {
+        id,
+        remoteAddress: normalizeIpAddress(socket.remoteAddress || ""),
+        remotePort: socket.remotePort || "",
+        connectedAt: new Date().toISOString(),
+        connectedAtMs: Date.now(),
+      });
+      this.emitState();
+      this.pushSystemLog(`[TCP 服务端] 客户端已连接: ${id}`);
+
+      socket.on("data", (chunk) => {
+        this.pushLog({
+          topic: "TCP 服务端",
+          message: formatReceivedPayload(chunk),
+          isSent: false,
+          clientId: id,
+          clientIp: normalizeIpAddress(socket.remoteAddress || ""),
+        });
+      });
+
+      socket.on("error", (error) => {
+        this.pushSystemLog(`[TCP 服务端] 客户端异常 ${id}: ${error.message}`);
+      });
+
+      socket.on("close", () => {
+        this.tcpServerSockets.delete(socket);
+        this.tcpServerClients.delete(id);
+        this.emitState();
+        this.pushSystemLog(`[TCP 服务端] 客户端已断开: ${id}`);
+      });
+    });
+
+    await new Promise((resolve, reject) => {
+      const handleError = (error) => {
+        server.removeListener("listening", handleListening);
+        reject(error);
+      };
+
+      const handleListening = () => {
+        server.removeListener("error", handleError);
+        resolve();
+      };
+
+      server.once("error", handleError);
+      server.once("listening", handleListening);
+      server.listen(listenPort, "0.0.0.0");
+    });
+
+    server.on("error", (error) => {
+      this.pushSystemLog(`[TCP 服务端] 运行异常: ${error.message}`);
+    });
+
+    server.on("close", () => {
+      this.isTcpServerRunning = false;
+      this.emitState();
+    });
+
+    this.tcpServer = server;
+    this.isTcpServerRunning = true;
+    this.emitState();
+    this.pushSystemLog(`[TCP 服务端] 已启动，监听端口: ${listenPort}`);
+    return this.getState();
+  }
+
+  async stopTcpServer() {
+    const server = this.tcpServer;
+    const sockets = this.tcpServerSockets;
+    this.tcpServer = null;
+    this.tcpServerSockets = new Set();
+    this.tcpServerClients.clear();
+    this.isTcpServerRunning = false;
+    this.emitState();
+
+    if (!server) {
+      return this.getState();
+    }
+
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+    });
+
+    this.pushSystemLog("[TCP 服务端] 已停止");
+    return this.getState();
+  }
+
+  async sendTcpServer(payload) {
+    if (!this.isTcpServerRunning) {
+      throw new Error("请先启动 TCP 服务端");
+    }
+
+    const targetClientId = String(payload?.clientId || "").trim();
+    const socketEntries = [...this.tcpServerSockets].map((socket) => [createTcpClientId(socket), socket]);
+    const targets = targetClientId
+      ? socketEntries.filter(([id]) => id === targetClientId).map(([, socket]) => socket)
+      : socketEntries.map(([, socket]) => socket);
+
+    if (!targets.length) {
+      throw new Error(targetClientId ? "未找到指定 TCP 客户端" : "暂无 TCP 客户端连接");
+    }
+
+    const messageType = Number(payload?.messageType) || 0;
+    const content = String(payload?.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+
+    await Promise.all(targets.map((socket) => writeTcpSocket(socket, buffer)));
+    this.pushLog({
+      topic: "TCP 服务端",
+      message: content,
+      isSent: true,
+      messageType,
+      clientId: targetClientId || `广播 ${targets.length} 个客户端`,
+      clientIp: getLocalIPv4(),
+    });
+  }
+
+  async openUdpClient(config) {
+    if (this.udpClient) {
+      await this.closeUdpClient();
+    }
+
+    const host = String(config?.host ?? this.config.udpClientHost ?? "").trim();
+    const port = Number(config?.port ?? this.config.udpClientPort) || 9000;
+    const localPort = Number(config?.localPort ?? this.config.udpClientLocalPort) || 0;
+    if (!host) {
+      throw new Error("请输入 UDP 目标地址");
+    }
+
+    await this.updateConfig({
+      udpClientHost: host,
+      udpClientPort: port,
+      udpClientLocalPort: localPort,
+    });
+
+    const socket = dgram.createSocket("udp4");
+    this.udpClient = socket;
+    this.udpClientReady = false;
+
+    socket.on("message", (message, rinfo) => {
+      this.pushLog({
+        topic: "UDP 客户端",
+        message: formatReceivedPayload(message),
+        isSent: false,
+        clientId: `${rinfo.address}:${rinfo.port}`,
+        clientIp: normalizeIpAddress(rinfo.address),
+      });
+    });
+
+    socket.on("error", (error) => {
+      this.pushSystemLog(`[UDP 客户端] 运行异常: ${error.message}`);
+    });
+
+    socket.on("close", () => {
+      if (this.udpClient === socket) {
+        this.udpClient = null;
+      }
+      this.udpClientReady = false;
+      this.emitState();
+    });
+
+    await bindUdpSocket(socket, localPort);
+    this.udpClientReady = true;
+    this.emitState();
+    this.pushSystemLog(`[UDP 客户端] 已打开，本地端口: ${socket.address().port}，目标: ${host}:${port}`);
+    return this.getState();
+  }
+
+  async closeUdpClient() {
+    const socket = this.udpClient;
+    this.udpClient = null;
+    this.udpClientReady = false;
+    this.emitState();
+
+    if (socket) {
+      await closeUdpSocket(socket);
+      this.pushSystemLog("[UDP 客户端] 已关闭");
+    }
+
+    return this.getState();
+  }
+
+  async sendUdpClient(payload) {
+    if (!this.udpClient || !this.udpClientReady) {
+      throw new Error("请先打开 UDP 客户端");
+    }
+
+    const host = String(payload?.host ?? this.config.udpClientHost ?? "").trim();
+    const port = Number(payload?.port ?? this.config.udpClientPort) || 9000;
+    if (!host) {
+      throw new Error("请输入 UDP 目标地址");
+    }
+
+    const messageType = Number(payload?.messageType) || 0;
+    const content = String(payload?.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+
+    await sendUdpMessage(this.udpClient, buffer, port, host);
+    this.pushLog({
+      topic: "UDP 客户端",
+      message: content,
+      isSent: true,
+      messageType,
+      clientId: `${host}:${port}`,
+      clientIp: getLocalIPv4(),
+    });
+  }
+
+  async startUdpServer(config) {
+    const listenPort = Number(config?.port ?? this.config.udpServerListenPort) || 9000;
+
+    if (this.isUdpServerRunning) {
+      if (Number(this.config.udpServerListenPort) === listenPort) {
+        return this.getState();
+      }
+      await this.stopUdpServer();
+    }
+
+    await this.updateConfig({ udpServerListenPort: listenPort });
+
+    const socket = dgram.createSocket("udp4");
+    this.udpServer = socket;
+    this.isUdpServerRunning = false;
+
+    socket.on("message", (message, rinfo) => {
+      this.pushLog({
+        topic: "UDP 服务端",
+        message: formatReceivedPayload(message),
+        isSent: false,
+        clientId: `${rinfo.address}:${rinfo.port}`,
+        clientIp: normalizeIpAddress(rinfo.address),
+      });
+    });
+
+    socket.on("error", (error) => {
+      this.pushSystemLog(`[UDP 服务端] 运行异常: ${error.message}`);
+    });
+
+    socket.on("close", () => {
+      if (this.udpServer === socket) {
+        this.udpServer = null;
+      }
+      this.isUdpServerRunning = false;
+      this.emitState();
+    });
+
+    await bindUdpSocket(socket, listenPort);
+    this.isUdpServerRunning = true;
+    this.emitState();
+    this.pushSystemLog(`[UDP 服务端] 已启动，监听端口: ${listenPort}`);
+    return this.getState();
+  }
+
+  async stopUdpServer() {
+    const socket = this.udpServer;
+    this.udpServer = null;
+    this.isUdpServerRunning = false;
+    this.emitState();
+
+    if (socket) {
+      await closeUdpSocket(socket);
+      this.pushSystemLog("[UDP 服务端] 已停止");
+    }
+
+    return this.getState();
+  }
+
+  async sendUdpServer(payload) {
+    if (!this.udpServer || !this.isUdpServerRunning) {
+      throw new Error("请先启动 UDP 服务端");
+    }
+
+    const host = String(payload?.host || "").trim();
+    const port = Number(payload?.port) || 0;
+    if (!host || port < 1 || port > 65535) {
+      throw new Error("请输入有效的 UDP 目标地址和端口");
+    }
+
+    const messageType = Number(payload?.messageType) || 0;
+    const content = String(payload?.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+
+    await sendUdpMessage(this.udpServer, buffer, port, host);
+    this.pushLog({
+      topic: "UDP 服务端",
+      message: content,
+      isSent: true,
+      messageType,
+      clientId: `${host}:${port}`,
+      clientIp: getLocalIPv4(),
+    });
+  }
+
   async checkPortOpen(ip, port) {
     return new Promise((resolve) => {
       const timeout = 1000;
@@ -811,6 +1291,91 @@ function convertToPayload(content, messageType) {
   }
 
   return Buffer.from(content, "utf8");
+}
+
+function formatReceivedPayload(buffer) {
+  if (!Buffer.isBuffer(buffer)) {
+    return String(buffer ?? "");
+  }
+
+  return buffer.toString("utf8");
+}
+
+function createTcpClientId(socket) {
+  return `${normalizeIpAddress(socket.remoteAddress || "")}:${socket.remotePort || ""}`;
+}
+
+function writeTcpSocket(socket, buffer) {
+  return new Promise((resolve, reject) => {
+    socket.write(buffer, (error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+function closeTcpSocket(socket) {
+  return new Promise((resolve) => {
+    if (socket.destroyed) {
+      resolve();
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      socket.destroy();
+      resolve();
+    }, 500);
+
+    socket.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    socket.end();
+  });
+}
+
+function bindUdpSocket(socket, port) {
+  return new Promise((resolve, reject) => {
+    const handleError = (error) => {
+      socket.removeListener("listening", handleListening);
+      reject(error);
+    };
+
+    const handleListening = () => {
+      socket.removeListener("error", handleError);
+      resolve();
+    };
+
+    socket.once("error", handleError);
+    socket.once("listening", handleListening);
+    socket.bind(port || 0, "0.0.0.0");
+  });
+}
+
+function sendUdpMessage(socket, buffer, port, host) {
+  return new Promise((resolve, reject) => {
+    socket.send(buffer, port, host, (error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+function closeUdpSocket(socket) {
+  return new Promise((resolve) => {
+    try {
+      socket.once("close", resolve);
+      socket.close();
+    } catch {
+      resolve();
+    }
+  });
 }
 
 function normalizeLanScanDevices(devices) {
@@ -1277,10 +1842,14 @@ function createMainWindow() {
     event.preventDefault();
 
     try {
-      // 关闭窗体前先停止内置 MQTT 服务端，避免窗口关了但端口和设备连接还残留。
+      // 关闭窗体前先停止所有本地网络服务，避免窗口关了但端口和设备连接还残留。
       await mqttService.stopServer();
+      await mqttService.stopTcpServer();
+      await mqttService.disconnectTcpClient();
+      await mqttService.stopUdpServer();
+      await mqttService.closeUdpClient();
     } catch (error) {
-      console.error("Failed to stop MQTT server before window close:", error);
+      console.error("Failed to stop network services before window close:", error);
     } finally {
       canCloseAfterServerStopped = true;
       if (loadingWindow && !loadingWindow.isDestroyed()) {
@@ -1334,6 +1903,54 @@ function registerIpcHandlers() {
 
   ipcMain.handle("mqtt:publish", async (_event, payload) => {
     return mqttService.publish(payload);
+  });
+
+  ipcMain.handle("tcp:connect-client", async (_event, payload) => {
+    return mqttService.connectTcpClient(payload);
+  });
+
+  ipcMain.handle("tcp:disconnect-client", async () => {
+    return mqttService.disconnectTcpClient();
+  });
+
+  ipcMain.handle("tcp:send-client", async (_event, payload) => {
+    return mqttService.sendTcpClient(payload);
+  });
+
+  ipcMain.handle("tcp:start-server", async (_event, payload) => {
+    return mqttService.startTcpServer(payload);
+  });
+
+  ipcMain.handle("tcp:stop-server", async () => {
+    return mqttService.stopTcpServer();
+  });
+
+  ipcMain.handle("tcp:send-server", async (_event, payload) => {
+    return mqttService.sendTcpServer(payload);
+  });
+
+  ipcMain.handle("udp:open-client", async (_event, payload) => {
+    return mqttService.openUdpClient(payload);
+  });
+
+  ipcMain.handle("udp:close-client", async () => {
+    return mqttService.closeUdpClient();
+  });
+
+  ipcMain.handle("udp:send-client", async (_event, payload) => {
+    return mqttService.sendUdpClient(payload);
+  });
+
+  ipcMain.handle("udp:start-server", async (_event, payload) => {
+    return mqttService.startUdpServer(payload);
+  });
+
+  ipcMain.handle("udp:stop-server", async () => {
+    return mqttService.stopUdpServer();
+  });
+
+  ipcMain.handle("udp:send-server", async (_event, payload) => {
+    return mqttService.sendUdpServer(payload);
   });
 
   ipcMain.handle("favorites:save", async (_event, favorites) => {

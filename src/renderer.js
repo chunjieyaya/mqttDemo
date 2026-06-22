@@ -10,6 +10,7 @@ const state = {
   subscriptions: [],
   logs: [],
   pendingLogs: [],
+  networkLogs: [],
   isLogPaused: false,
   publishHistory: [],
   favorites: [],
@@ -23,6 +24,11 @@ const state = {
   publishFavoritesSearch: "",
   editingFavoriteNoteIndex: null,
   activeTool: "mqtt",
+  tcpClientConnected: false,
+  isTcpServerRunning: false,
+  tcpServerClients: [],
+  udpClientReady: false,
+  isUdpServerRunning: false,
   formattedJsonText: "",
   lanScan: {
     ipRange: "",
@@ -107,6 +113,36 @@ const elements = {
   lanDeviceTableBody: document.querySelector("#lan-device-table-body"),
   lanPortInput: document.querySelector("#lan-port-input"),
   lanPortScanButton: document.querySelector("#lan-port-scan-button"),
+  tcpClientBadge: document.querySelector("#tcp-client-badge"),
+  tcpServerBadge: document.querySelector("#tcp-server-badge"),
+  udpClientBadge: document.querySelector("#udp-client-badge"),
+  udpServerBadge: document.querySelector("#udp-server-badge"),
+  tcpClientHostInput: document.querySelector("#tcp-client-host-input"),
+  tcpClientPortInput: document.querySelector("#tcp-client-port-input"),
+  tcpClientToggleButton: document.querySelector("#tcp-client-toggle-button"),
+  tcpServerPortInput: document.querySelector("#tcp-server-port-input"),
+  tcpServerToggleButton: document.querySelector("#tcp-server-toggle-button"),
+  tcpServerStatusText: document.querySelector("#tcp-server-status-text"),
+  udpClientHostInput: document.querySelector("#udp-client-host-input"),
+  udpClientPortInput: document.querySelector("#udp-client-port-input"),
+  udpClientLocalPortInput: document.querySelector("#udp-client-local-port-input"),
+  udpClientToggleButton: document.querySelector("#udp-client-toggle-button"),
+  udpServerPortInput: document.querySelector("#udp-server-port-input"),
+  udpServerToggleButton: document.querySelector("#udp-server-toggle-button"),
+  udpServerStatusText: document.querySelector("#udp-server-status-text"),
+  networkSendChannelSelect: document.querySelector("#network-send-channel-select"),
+  networkMessageTypeSelect: document.querySelector("#network-message-type-select"),
+  networkTcpServerTargetRow: document.querySelector("#network-tcp-server-target-row"),
+  networkTcpClientTargetSelect: document.querySelector("#network-tcp-client-target-select"),
+  networkUdpServerTargetRow: document.querySelector("#network-udp-server-target-row"),
+  networkUdpTargetHostInput: document.querySelector("#network-udp-target-host-input"),
+  networkUdpTargetPortInput: document.querySelector("#network-udp-target-port-input"),
+  networkMessageInput: document.querySelector("#network-message-input"),
+  networkSendButton: document.querySelector("#network-send-button"),
+  networkFormatButton: document.querySelector("#network-format-button"),
+  networkClearLogsButton: document.querySelector("#network-clear-logs-button"),
+  networkLogCount: document.querySelector("#network-log-count"),
+  networkLogList: document.querySelector("#network-log-list"),
 };
 
 // 进制转换工具元素（延迟初始化）
@@ -252,6 +288,25 @@ function bindEvents() {
       handleLanPortScanStart();
     }
   });
+
+  elements.tcpClientToggleButton.addEventListener("click", handleTcpClientToggle);
+  elements.tcpServerToggleButton.addEventListener("click", handleTcpServerToggle);
+  elements.udpClientToggleButton.addEventListener("click", handleUdpClientToggle);
+  elements.udpServerToggleButton.addEventListener("click", handleUdpServerToggle);
+  elements.networkSendButton.addEventListener("click", handleNetworkSend);
+  elements.networkFormatButton.addEventListener("click", handleNetworkFormat);
+  elements.networkSendChannelSelect.addEventListener("change", renderNetworkSendTargets);
+  elements.networkClearLogsButton.addEventListener("click", () => {
+    state.networkLogs = [];
+    renderNetworkLogs();
+    showToast("TCP/UDP 日志已清空");
+  });
+  elements.networkMessageInput.addEventListener("keydown", (event) => {
+    if (event.ctrlKey && event.key === "Enter") {
+      event.preventDefault();
+      handleNetworkSend();
+    }
+  });
   elements.lanDeviceTableBody.addEventListener("dblclick", async (event) => {
     const row = event.target.closest("[data-lan-device]");
     if (!row) {
@@ -322,6 +377,13 @@ function bindEvents() {
     elements.usernameInput,
     elements.passwordInput,
     elements.clientIdInput,
+    elements.tcpClientHostInput,
+    elements.tcpClientPortInput,
+    elements.tcpServerPortInput,
+    elements.udpClientHostInput,
+    elements.udpClientPortInput,
+    elements.udpClientLocalPortInput,
+    elements.udpServerPortInput,
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
   });
@@ -443,6 +505,12 @@ async function bootstrap() {
   });
 
   window.mqttApi.onLog((payload) => {
+    if (isNetworkLog(payload)) {
+      state.networkLogs.unshift(normalizeNetworkLog(payload));
+      renderNetworkLogs();
+      return;
+    }
+
     if (state.isLogPaused) {
       state.pendingLogs.push(payload);
       return;
@@ -477,6 +545,11 @@ function applyState(nextState) {
   state.isServerRunning = Boolean(nextState.isServerRunning);
   state.serverClients = Array.isArray(nextState.serverClients) ? nextState.serverClients : [];
   state.serverClientCount = Number(nextState.serverClientCount ?? state.serverClients.length) || 0;
+  state.tcpClientConnected = Boolean(nextState.tcpClientConnected);
+  state.isTcpServerRunning = Boolean(nextState.isTcpServerRunning);
+  state.tcpServerClients = Array.isArray(nextState.tcpServerClients) ? nextState.tcpServerClients : [];
+  state.udpClientReady = Boolean(nextState.udpClientReady);
+  state.isUdpServerRunning = Boolean(nextState.isUdpServerRunning);
   state.publishHistory = Array.isArray(nextState.publishHistory) ? nextState.publishHistory : [];
   state.favorites = Array.isArray(nextState.favorites) ? nextState.favorites : [];
   state.publishHistoryVisibleCount = Math.min(
@@ -500,6 +573,13 @@ function applyState(nextState) {
   elements.usernameInput.value = nextState.config?.username || "";
   elements.passwordInput.value = nextState.config?.password || "";
   elements.clientIdInput.value = clientId;
+  elements.tcpClientHostInput.value = nextState.config?.tcpClientHost || "";
+  elements.tcpClientPortInput.value = String(nextState.config?.tcpClientPort || 9000);
+  elements.tcpServerPortInput.value = String(nextState.config?.tcpServerListenPort || 9000);
+  elements.udpClientHostInput.value = nextState.config?.udpClientHost || "";
+  elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
+  elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
+  elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
 }
 
 function renderAll() {
@@ -513,6 +593,8 @@ function renderAll() {
   renderPublishTabs();
   renderLogPauseButton();
   renderLogs();
+  renderNetworkState();
+  renderNetworkLogs();
   renderLanScan();
 }
 
@@ -672,6 +754,52 @@ function renderConnectionBadge() {
     : (state.isServerRunning ? "运行中" : "未启动");
   elements.connectionBadge.classList.toggle("connected", isActive);
   elements.connectionBadge.classList.toggle("disconnected", !isActive);
+}
+
+function renderNetworkState() {
+  setStatusBadge(elements.tcpClientBadge, state.tcpClientConnected, state.tcpClientConnected ? "已连接" : "未连接");
+  setStatusBadge(elements.tcpServerBadge, state.isTcpServerRunning, state.isTcpServerRunning ? "运行中" : "未启动");
+  setStatusBadge(elements.udpClientBadge, state.udpClientReady, state.udpClientReady ? "已打开" : "未打开");
+  setStatusBadge(elements.udpServerBadge, state.isUdpServerRunning, state.isUdpServerRunning ? "运行中" : "未启动");
+
+  elements.tcpClientToggleButton.textContent = state.tcpClientConnected ? "断开连接" : "连接";
+  elements.tcpClientToggleButton.className = state.tcpClientConnected ? "ghost-button" : "primary-button";
+  elements.tcpServerToggleButton.textContent = state.isTcpServerRunning ? "停止服务端" : "启动服务端";
+  elements.tcpServerToggleButton.className = state.isTcpServerRunning ? "ghost-button" : "secondary-button";
+  elements.udpClientToggleButton.textContent = state.udpClientReady ? "关闭客户端" : "打开客户端";
+  elements.udpClientToggleButton.className = state.udpClientReady ? "ghost-button" : "primary-button";
+  elements.udpServerToggleButton.textContent = state.isUdpServerRunning ? "停止服务端" : "启动服务端";
+  elements.udpServerToggleButton.className = state.isUdpServerRunning ? "ghost-button" : "secondary-button";
+
+  elements.tcpServerStatusText.textContent = state.isTcpServerRunning
+    ? `TCP 服务端已启动：${state.localIp}:${elements.tcpServerPortInput.value || "9000"}，客户端 ${state.tcpServerClients.length} 个`
+    : "TCP 服务端未启动";
+  elements.udpServerStatusText.textContent = state.isUdpServerRunning
+    ? `UDP 服务端已启动：${state.localIp}:${elements.udpServerPortInput.value || "9000"}`
+    : "UDP 服务端未启动";
+
+  renderNetworkSendTargets();
+}
+
+function setStatusBadge(element, isActive, text) {
+  element.textContent = text;
+  element.classList.toggle("connected", isActive);
+  element.classList.toggle("disconnected", !isActive);
+}
+
+function renderNetworkSendTargets() {
+  const channel = elements.networkSendChannelSelect.value;
+  elements.networkTcpServerTargetRow.hidden = channel !== "tcp-server";
+  elements.networkUdpServerTargetRow.hidden = channel !== "udp-server";
+
+  if (channel === "tcp-server") {
+    const options = ['<option value="">全部客户端</option>']
+      .concat(state.tcpServerClients.map((client) => {
+        const label = `${client.remoteAddress || "未知"}:${client.remotePort || ""}`;
+        return `<option value="${escapeHtml(client.id)}">${escapeHtml(label)}</option>`;
+      }));
+    elements.networkTcpClientTargetSelect.innerHTML = options.join("");
+  }
 }
 
 function renderSubscriptions() {
@@ -898,6 +1026,45 @@ function renderLogs() {
   if (elements.autoScrollCheckbox.checked && filteredLogs.length > 0) {
     elements.logList.scrollTop = 0;
   }
+}
+
+function renderNetworkLogs() {
+  elements.networkLogCount.textContent = String(state.networkLogs.length);
+
+  if (!state.networkLogs.length) {
+    elements.networkLogList.innerHTML = '<div class="log-empty">暂无 TCP/UDP 日志</div>';
+    return;
+  }
+
+  elements.networkLogList.innerHTML = state.networkLogs
+    .map((item) => {
+      const timeText = new Date(item.time).toLocaleTimeString("zh-CN", {
+        hour12: false,
+      });
+      const topicColor = getTopicColor(item.topic);
+      const itemClass = item.isSent ? "log-item sent" : "log-item";
+      const direction = item.isSent ? "发送" : "接收";
+      const endpoint = item.clientId || "未知端点";
+      const clientIp = item.clientIp || "未知";
+      const typeText = item.topic === "TCP/UDP 系统"
+        ? "状态"
+        : item.isSent ? getMessageTypeName(item.messageType) : "接收数据";
+
+      return `
+        <article class="${itemClass}" style="--topic-color:${topicColor}">
+          <div class="log-meta">
+            <span>[${timeText}] [${direction}] [${escapeHtml(item.topic)}] [端点: ${escapeHtml(endpoint)}] [IP: ${escapeHtml(clientIp)}]</span>
+            <span>${escapeHtml(typeText)}</span>
+          </div>
+          <div class="log-body">
+            <pre class="log-message">${escapeHtml(item.message ?? "")}</pre>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  elements.networkLogList.scrollTop = 0;
 }
 
 function renderLogPauseButton() {
@@ -1519,6 +1686,148 @@ async function handlePublish() {
   }
 }
 
+async function handleTcpClientToggle() {
+  try {
+    elements.tcpClientToggleButton.disabled = true;
+
+    if (state.tcpClientConnected) {
+      await window.mqttApi.disconnectTcpClient();
+      showToast("TCP 客户端已断开");
+      return;
+    }
+
+    await window.mqttApi.connectTcpClient({
+      host: elements.tcpClientHostInput.value.trim(),
+      port: getPortValue(elements.tcpClientPortInput, 9000),
+    });
+    showToast("TCP 客户端已连接");
+  } catch (error) {
+    showToast(error.message || "TCP 客户端操作失败", true);
+  } finally {
+    elements.tcpClientToggleButton.disabled = false;
+  }
+}
+
+async function handleTcpServerToggle() {
+  try {
+    elements.tcpServerToggleButton.disabled = true;
+
+    if (state.isTcpServerRunning) {
+      await window.mqttApi.stopTcpServer();
+      showToast("TCP 服务端已停止");
+      return;
+    }
+
+    await window.mqttApi.startTcpServer({
+      port: getPortValue(elements.tcpServerPortInput, 9000),
+    });
+    showToast("TCP 服务端已启动");
+  } catch (error) {
+    showToast(error.message || "TCP 服务端操作失败", true);
+  } finally {
+    elements.tcpServerToggleButton.disabled = false;
+  }
+}
+
+async function handleUdpClientToggle() {
+  try {
+    elements.udpClientToggleButton.disabled = true;
+
+    if (state.udpClientReady) {
+      await window.mqttApi.closeUdpClient();
+      showToast("UDP 客户端已关闭");
+      return;
+    }
+
+    await window.mqttApi.openUdpClient({
+      host: elements.udpClientHostInput.value.trim(),
+      port: getPortValue(elements.udpClientPortInput, 9000),
+      localPort: getOptionalPortValue(elements.udpClientLocalPortInput),
+    });
+    showToast("UDP 客户端已打开");
+  } catch (error) {
+    showToast(error.message || "UDP 客户端操作失败", true);
+  } finally {
+    elements.udpClientToggleButton.disabled = false;
+  }
+}
+
+async function handleUdpServerToggle() {
+  try {
+    elements.udpServerToggleButton.disabled = true;
+
+    if (state.isUdpServerRunning) {
+      await window.mqttApi.stopUdpServer();
+      showToast("UDP 服务端已停止");
+      return;
+    }
+
+    await window.mqttApi.startUdpServer({
+      port: getPortValue(elements.udpServerPortInput, 9000),
+    });
+    showToast("UDP 服务端已启动");
+  } catch (error) {
+    showToast(error.message || "UDP 服务端操作失败", true);
+  } finally {
+    elements.udpServerToggleButton.disabled = false;
+  }
+}
+
+async function handleNetworkSend() {
+  const channel = elements.networkSendChannelSelect.value;
+  const payload = {
+    messageType: Number(elements.networkMessageTypeSelect.value),
+    message: elements.networkMessageInput.value,
+  };
+
+  try {
+    elements.networkSendButton.disabled = true;
+
+    if (channel === "tcp-client") {
+      await window.mqttApi.sendTcpClient(payload);
+    } else if (channel === "tcp-server") {
+      await window.mqttApi.sendTcpServer({
+        ...payload,
+        clientId: elements.networkTcpClientTargetSelect.value,
+      });
+    } else if (channel === "udp-client") {
+      await window.mqttApi.sendUdpClient({
+        ...payload,
+        host: elements.udpClientHostInput.value.trim(),
+        port: getPortValue(elements.udpClientPortInput, 9000),
+      });
+    } else if (channel === "udp-server") {
+      await window.mqttApi.sendUdpServer({
+        ...payload,
+        host: elements.networkUdpTargetHostInput.value.trim(),
+        port: getPortValue(elements.networkUdpTargetPortInput, 9000),
+      });
+    }
+
+    showToast("TCP/UDP 内容已发送");
+  } catch (error) {
+    showToast(error.message || "TCP/UDP 发送失败", true);
+  } finally {
+    elements.networkSendButton.disabled = false;
+  }
+}
+
+function handleNetworkFormat() {
+  const rawText = elements.networkMessageInput.value.trim();
+  if (!rawText) {
+    showToast("请输入要格式化的内容", true);
+    return;
+  }
+
+  try {
+    const parsed = JSON.parse(rawText);
+    elements.networkMessageInput.value = JSON.stringify(parsed, null, 2);
+    showToast("内容已格式化");
+  } catch (error) {
+    showToast(`内容不是有效 JSON：${error.message}`, true);
+  }
+}
+
 function handlePublishFormat() {
   const rawText = elements.publishMessageInput.value.trim();
   if (!rawText) {
@@ -1546,6 +1855,13 @@ function getConnectionPayload() {
     username: elements.usernameInput.value.trim(),
     password: elements.passwordInput.value,
     clientId: elements.clientIdInput.value.trim() || createDefaultClientId(),
+    tcpClientHost: elements.tcpClientHostInput.value.trim(),
+    tcpClientPort: Number(elements.tcpClientPortInput.value) || 9000,
+    tcpServerListenPort: Number(elements.tcpServerPortInput.value) || 9000,
+    udpClientHost: elements.udpClientHostInput.value.trim(),
+    udpClientPort: Number(elements.udpClientPortInput.value) || 9000,
+    udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
+    udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
     subscriptions: [...state.subscriptions],
   };
 }
@@ -1563,6 +1879,47 @@ function scheduleConfigSync() {
       showToast(error.message || "保存配置失败", true);
     }
   }, 300);
+}
+
+function getPortValue(input, fallback) {
+  const value = Number(input.value) || fallback;
+  if (value < 1 || value > 65535) {
+    throw new Error("端口范围必须是 1-65535");
+  }
+
+  return value;
+}
+
+function getOptionalPortValue(input) {
+  const rawValue = input.value.trim();
+  if (!rawValue) {
+    return 0;
+  }
+
+  const value = Number(rawValue);
+  if (!Number.isInteger(value) || value < 0 || value > 65535) {
+    throw new Error("本地端口范围必须是 0-65535，0 表示随机端口");
+  }
+
+  return value;
+}
+
+function isNetworkLog(item) {
+  return ["TCP 客户端", "TCP 服务端", "UDP 客户端", "UDP 服务端", "TCP/UDP 系统"].includes(String(item?.topic || ""))
+    || (item?.topic === "系统" && /^\[(TCP|UDP) /.test(String(item?.message || "")));
+}
+
+function normalizeNetworkLog(item) {
+  if (item?.topic === "系统") {
+    return {
+      ...item,
+      topic: "TCP/UDP 系统",
+      clientId: item.clientId || "系统",
+      clientIp: item.clientIp || "本机",
+    };
+  }
+
+  return item;
 }
 
 function getTopicColor(topic) {

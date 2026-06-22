@@ -31,6 +31,10 @@
           <span class="tool-nav-icon">CV</span>
           <span>进制转换</span>
         </button>
+        <button type="button" class="tool-nav-item" data-tool="network">
+          <span class="tool-nav-icon">NU</span>
+          <span>TCP/UDP</span>
+        </button>
         <button type="button" class="tool-nav-item" data-tool="lan">
           <span class="tool-nav-icon">LN</span>
           <span>局域网扫描</span>
@@ -341,6 +345,165 @@
             </div>
           </div>
         </section>
+      </div>
+
+      <div class="tool-view" data-tool-view="network">
+        <div class="network-shell">
+          <aside class="network-sidebar">
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>TCP 客户端</h2>
+                <span id="tcp-client-badge" class="status-badge disconnected">未连接</span>
+              </div>
+
+              <label class="field">
+                <span>服务器</span>
+                <input id="tcp-client-host-input" type="text" placeholder="localhost" />
+              </label>
+
+              <label class="field">
+                <span>端口</span>
+                <input id="tcp-client-port-input" type="number" placeholder="9000" min="1" max="65535" />
+              </label>
+
+              <button id="tcp-client-toggle-button" class="primary-button" type="button">连接</button>
+            </section>
+
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>TCP 服务端</h2>
+                <span id="tcp-server-badge" class="status-badge disconnected">未启动</span>
+              </div>
+
+              <label class="field">
+                <span>监听端口</span>
+                <input id="tcp-server-port-input" type="number" placeholder="9000" min="1" max="65535" />
+              </label>
+
+              <button id="tcp-server-toggle-button" class="secondary-button" type="button">启动服务端</button>
+              <p id="tcp-server-status-text" class="muted-text"></p>
+            </section>
+
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>UDP 客户端</h2>
+                <span id="udp-client-badge" class="status-badge disconnected">未打开</span>
+              </div>
+
+              <label class="field">
+                <span>目标地址</span>
+                <input id="udp-client-host-input" type="text" placeholder="localhost" />
+              </label>
+
+              <div class="grid-two">
+                <label class="field">
+                  <span>目标端口</span>
+                  <input id="udp-client-port-input" type="number" placeholder="9000" min="1" max="65535" />
+                </label>
+
+                <label class="field">
+                  <span>本地端口</span>
+                  <input id="udp-client-local-port-input" type="number" placeholder="随机" min="0" max="65535" />
+                </label>
+              </div>
+
+              <button id="udp-client-toggle-button" class="primary-button" type="button">打开客户端</button>
+            </section>
+
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>UDP 服务端</h2>
+                <span id="udp-server-badge" class="status-badge disconnected">未启动</span>
+              </div>
+
+              <label class="field">
+                <span>监听端口</span>
+                <input id="udp-server-port-input" type="number" placeholder="9000" min="1" max="65535" />
+              </label>
+
+              <button id="udp-server-toggle-button" class="secondary-button" type="button">启动服务端</button>
+              <p id="udp-server-status-text" class="muted-text"></p>
+            </section>
+          </aside>
+
+          <main class="network-content">
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>TCP/UDP 发送</h2>
+                <span class="muted-text">支持 Base64 / 十六进制二进制载荷</span>
+              </div>
+
+              <div class="grid-two">
+                <label class="field">
+                  <span>发送通道</span>
+                  <select id="network-send-channel-select">
+                    <option value="tcp-client">TCP 客户端</option>
+                    <option value="tcp-server">TCP 服务端</option>
+                    <option value="udp-client">UDP 客户端</option>
+                    <option value="udp-server">UDP 服务端</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>数据类型</span>
+                  <select id="network-message-type-select">
+                    <option value="0">UTF-8 文本</option>
+                    <option value="1" selected>JSON 文本</option>
+                    <option value="2">原始字符串</option>
+                    <option value="3">Base64</option>
+                    <option value="4">十六进制</option>
+                  </select>
+                </label>
+              </div>
+
+              <div id="network-tcp-server-target-row" class="network-target-row" hidden>
+                <label class="field">
+                  <span>TCP 客户端目标</span>
+                  <select id="network-tcp-client-target-select"></select>
+                </label>
+              </div>
+
+              <div id="network-udp-server-target-row" class="network-target-row" hidden>
+                <div class="grid-two">
+                  <label class="field">
+                    <span>UDP 目标地址</span>
+                    <input id="network-udp-target-host-input" type="text" placeholder="例如：192.168.1.20" />
+                  </label>
+
+                  <label class="field">
+                    <span>UDP 目标端口</span>
+                    <input id="network-udp-target-port-input" type="number" placeholder="9000" min="1" max="65535" />
+                  </label>
+                </div>
+              </div>
+
+              <label class="field">
+                <span>发送内容</span>
+                <textarea id="network-message-input" rows="7" placeholder="输入要发送的 TCP/UDP 内容"></textarea>
+              </label>
+
+              <div class="action-row">
+                <div class="publish-action-buttons">
+                  <button id="network-send-button" class="primary-button" type="button">发送</button>
+                  <button id="network-format-button" class="secondary-button" type="button">格式化</button>
+                </div>
+                <p class="muted-text">十六进制支持空格、短横线和 0x 前缀。</p>
+              </div>
+            </section>
+
+            <section class="panel log-panel">
+              <div class="panel-title-row">
+                <h2>TCP/UDP 日志</h2>
+                <div class="log-controls">
+                  <button id="network-clear-logs-button" class="ghost-button" type="button">清空日志</button>
+                  <span id="network-log-count" class="panel-metric">0</span>
+                </div>
+              </div>
+
+              <div id="network-log-list" class="log-list"></div>
+            </section>
+          </main>
+        </div>
       </div>
 
       <div class="tool-view" data-tool-view="lan">

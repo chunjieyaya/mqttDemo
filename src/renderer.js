@@ -296,6 +296,7 @@ function bindEvents() {
   elements.networkSendButton.addEventListener("click", handleNetworkSend);
   elements.networkFormatButton.addEventListener("click", handleNetworkFormat);
   elements.networkSendChannelSelect.addEventListener("change", renderNetworkSendTargets);
+  elements.networkLogList.addEventListener("click", handleNetworkLogListClick);
   elements.networkClearLogsButton.addEventListener("click", () => {
     state.networkLogs = [];
     renderNetworkLogs();
@@ -1037,7 +1038,7 @@ function renderNetworkLogs() {
   }
 
   elements.networkLogList.innerHTML = state.networkLogs
-    .map((item) => {
+    .map((item, index) => {
       const timeText = new Date(item.time).toLocaleTimeString("zh-CN", {
         hour12: false,
       });
@@ -1049,6 +1050,14 @@ function renderNetworkLogs() {
       const typeText = item.topic === "TCP/UDP 系统"
         ? "状态"
         : item.isSent ? getMessageTypeName(item.messageType) : "接收数据";
+      const actionButtons = item.topic === "TCP/UDP 系统"
+        ? ""
+        : `
+          <div class="log-action-buttons">
+            <button type="button" class="network-log-edit-button log-edit-button" data-network-log-index="${index}">再次编辑</button>
+            <button type="button" class="network-log-resend-button log-resend-button" data-network-log-index="${index}">再次发送</button>
+          </div>
+        `;
 
       return `
         <article class="${itemClass}" style="--topic-color:${topicColor}">
@@ -1058,6 +1067,7 @@ function renderNetworkLogs() {
           </div>
           <div class="log-body">
             <pre class="log-message">${escapeHtml(item.message ?? "")}</pre>
+            ${actionButtons}
           </div>
         </article>
       `;
@@ -1142,6 +1152,21 @@ async function handleLogListClick(event) {
   }
 
   await resendLogItemByIndex(Number(button.dataset.logIndex), button);
+}
+
+async function handleNetworkLogListClick(event) {
+  const editButton = event.target.closest(".network-log-edit-button");
+  if (editButton) {
+    editNetworkLogItemByIndex(Number(editButton.dataset.networkLogIndex));
+    return;
+  }
+
+  const resendButton = event.target.closest(".network-log-resend-button");
+  if (!resendButton) {
+    return;
+  }
+
+  await resendNetworkLogItemByIndex(Number(resendButton.dataset.networkLogIndex), resendButton);
 }
 
 function toggleLogFormat(logIndex) {
@@ -1561,6 +1586,35 @@ function editLogItemByIndex(logIndex) {
   editPublishItem(logItem);
 }
 
+async function resendNetworkLogItemByIndex(logIndex, button) {
+  const logItem = state.networkLogs[logIndex];
+  if (!logItem || logItem.topic === "TCP/UDP 系统") {
+    showToast("日志已变化，请重新选择消息", true);
+    return;
+  }
+
+  try {
+    button.disabled = true;
+    await sendNetworkLogItem(logItem);
+    showToast("TCP/UDP 内容已再次发送");
+  } catch (error) {
+    showToast(error.message || "TCP/UDP 再次发送失败", true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function editNetworkLogItemByIndex(logIndex) {
+  const logItem = state.networkLogs[logIndex];
+  if (!logItem || logItem.topic === "TCP/UDP 系统") {
+    showToast("日志已变化，请重新选择消息", true);
+    return;
+  }
+
+  fillNetworkSendFormFromLog(logItem);
+  showToast("已填入 TCP/UDP 发送区域");
+}
+
 async function resendPublishHistoryByIndex(historyIndex, button) {
   const historyItem = state.publishHistory[historyIndex];
   if (!historyItem) {
@@ -1826,6 +1880,119 @@ function handleNetworkFormat() {
   } catch (error) {
     showToast(`内容不是有效 JSON：${error.message}`, true);
   }
+}
+
+async function sendNetworkLogItem(item) {
+  const payload = {
+    messageType: Number(item.messageType) || 0,
+    message: item.message ?? "",
+  };
+
+  if (item.topic === "TCP 客户端") {
+    await window.mqttApi.sendTcpClient(payload);
+    return;
+  }
+
+  if (item.topic === "TCP 服务端") {
+    await window.mqttApi.sendTcpServer({
+      ...payload,
+      clientId: getTcpServerTargetFromLog(item),
+    });
+    return;
+  }
+
+  if (item.topic === "UDP 客户端") {
+    const endpoint = parseEndpoint(item.clientId);
+    await window.mqttApi.sendUdpClient({
+      ...payload,
+      host: endpoint.host || elements.udpClientHostInput.value.trim(),
+      port: endpoint.port || getPortValue(elements.udpClientPortInput, 9000),
+    });
+    return;
+  }
+
+  if (item.topic === "UDP 服务端") {
+    const endpoint = parseEndpoint(item.clientId);
+    await window.mqttApi.sendUdpServer({
+      ...payload,
+      host: endpoint.host,
+      port: endpoint.port,
+    });
+    return;
+  }
+
+  throw new Error("当前日志不支持再次发送");
+}
+
+function fillNetworkSendFormFromLog(item) {
+  const channel = getNetworkChannelFromTopic(item.topic);
+  const endpoint = parseEndpoint(item.clientId);
+
+  if (channel) {
+    elements.networkSendChannelSelect.value = channel;
+  }
+
+  elements.networkMessageTypeSelect.value = String(Number(item.messageType) || 0);
+  elements.networkMessageInput.value = String(item.message ?? "");
+
+  if (channel === "tcp-server") {
+    renderNetworkSendTargets();
+    elements.networkTcpClientTargetSelect.value = getTcpServerTargetFromLog(item);
+  } else if (channel === "udp-client") {
+    if (endpoint.host) {
+      elements.udpClientHostInput.value = endpoint.host;
+    }
+    if (endpoint.port) {
+      elements.udpClientPortInput.value = String(endpoint.port);
+    }
+    renderNetworkSendTargets();
+  } else if (channel === "udp-server") {
+    if (endpoint.host) {
+      elements.networkUdpTargetHostInput.value = endpoint.host;
+    }
+    if (endpoint.port) {
+      elements.networkUdpTargetPortInput.value = String(endpoint.port);
+    }
+    renderNetworkSendTargets();
+  } else {
+    renderNetworkSendTargets();
+  }
+
+  elements.networkMessageInput.focus();
+}
+
+function getNetworkChannelFromTopic(topic) {
+  const channels = {
+    "TCP 客户端": "tcp-client",
+    "TCP 服务端": "tcp-server",
+    "UDP 客户端": "udp-client",
+    "UDP 服务端": "udp-server",
+  };
+
+  return channels[topic] || "";
+}
+
+function getTcpServerTargetFromLog(item) {
+  const clientId = String(item.clientId || "").trim();
+  if (!clientId || clientId.startsWith("广播 ")) {
+    return "";
+  }
+
+  return state.tcpServerClients.some((client) => client.id === clientId) ? clientId : "";
+}
+
+function parseEndpoint(value) {
+  const text = String(value || "").trim();
+  const match = text.match(/^(.+):(\d{1,5})$/);
+  if (!match) {
+    return { host: "", port: 0 };
+  }
+
+  const port = Number(match[2]);
+  return {
+    host: match[1],
+    port: port >= 1 && port <= 65535 ? port : 0,
+  };
 }
 
 function handlePublishFormat() {

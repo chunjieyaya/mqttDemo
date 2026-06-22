@@ -177,6 +177,7 @@ textarea {
   align-items: center;
   justify-content: flex-start;
   min-height: calc(100vh - 120px);
+  max-height: calc(100vh - 36px);
   padding: 32px;
   border: 1px dashed rgba(39, 54, 51, 0.18);
   border-radius: 18px;
@@ -184,6 +185,7 @@ textarea {
   color: var(--muted);
   text-align: center;
   width: 100%;
+  overflow-y: auto;
 }
 
 .placeholder-panel h2 {
@@ -2982,6 +2984,24 @@ button {
 .network-content .log-list {
   max-height: calc(100vh - 548px);
   min-height: 240px;
+}
+
+.network-log-note-text {
+  display: inline-flex;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.network-log-note-editor {
+  margin-bottom: 8px;
 }
 
 @media (max-width: 1100px) {

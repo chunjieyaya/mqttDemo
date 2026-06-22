@@ -26,6 +26,7 @@ const DEFAULT_CONFIG = {
   udpClientPort: 9000,
   udpClientLocalPort: 0,
   udpServerListenPort: 9000,
+  networkSendType: 1,
   subscriptions: [],
 };
 
@@ -185,6 +186,7 @@ class MqttService {
       udpClientPort: Number(partialConfig.udpClientPort ?? this.config.udpClientPort) || 9000,
       udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
+      networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
       clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
       subscriptions: Array.isArray(partialConfig.subscriptions)
         ? [...new Set(partialConfig.subscriptions.filter(Boolean))]

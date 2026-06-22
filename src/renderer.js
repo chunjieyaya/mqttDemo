@@ -25,6 +25,7 @@ const state = {
   editingFavoriteNoteIndex: null,
   networkTab: "history",
   networkFavoritesSearch: "",
+  editingNetworkLogNoteIndex: null,
   editingNetworkFavoriteNoteIndex: null,
   activeTool: "mqtt",
   tcpClientConnected: false,
@@ -171,6 +172,15 @@ function initConverterElements() {
     xorResultOutput: document.querySelector("#xor-result-output"),
     calcXorButton: document.querySelector("#calc-xor-button"),
     clearXorButton: document.querySelector("#clear-xor-button"),
+    // ASCII 转换元素
+    asciiTextInput: document.querySelector("#ascii-text-input"),
+    asciiCodeOutput: document.querySelector("#ascii-code-output"),
+    convertAsciiButton: document.querySelector("#convert-ascii-button"),
+    clearAsciiButton: document.querySelector("#clear-ascii-button"),
+    asciiCodeInput: document.querySelector("#ascii-code-input"),
+    asciiTextOutput: document.querySelector("#ascii-text-output"),
+    convertToTextButton: document.querySelector("#convert-to-text-button"),
+    clearAsciiTextButton: document.querySelector("#clear-ascii-text-button"),
   });
 }
 
@@ -312,6 +322,7 @@ function bindEvents() {
     });
   });
   elements.networkLogList.addEventListener("click", handleNetworkLogListClick);
+  elements.networkLogList.addEventListener("keydown", handleNetworkLogListKeydown);
   elements.networkFavoritesList.addEventListener("click", handleNetworkFavoritesClick);
   elements.networkFavoritesList.addEventListener("keydown", handleNetworkFavoritesKeydown);
   elements.networkFavoritesSearchInput.addEventListener("input", () => {
@@ -391,6 +402,26 @@ function bindEvents() {
     });
   }
 
+  // ASCII 转换工具事件绑定
+  if (converterElements.convertAsciiButton) {
+    converterElements.convertAsciiButton.addEventListener("click", handleTextToAscii);
+  }
+  if (converterElements.clearAsciiButton) {
+    converterElements.clearAsciiButton.addEventListener("click", () => {
+      converterElements.asciiTextInput.value = "";
+      converterElements.asciiCodeOutput.value = "";
+    });
+  }
+  if (converterElements.convertToTextButton) {
+    converterElements.convertToTextButton.addEventListener("click", handleAsciiToText);
+  }
+  if (converterElements.clearAsciiTextButton) {
+    converterElements.clearAsciiTextButton.addEventListener("click", () => {
+      converterElements.asciiCodeInput.value = "";
+      converterElements.asciiTextOutput.value = "";
+    });
+  }
+
   [
     elements.serverInput,
     elements.portInput,
@@ -410,6 +441,8 @@ function bindEvents() {
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
   });
+
+  elements.networkMessageTypeSelect.addEventListener("change", scheduleConfigSync);
 }
 
 function bindLayoutResizeEvents() {
@@ -603,6 +636,7 @@ function applyState(nextState) {
   elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
+  elements.networkMessageTypeSelect.value = String(nextState.config?.networkSendType ?? 1);
 }
 
 function renderAll() {
@@ -926,6 +960,7 @@ function renderPublishHistory() {
       const topicColor = getTopicColor(item.topic);
       const messageTypeText = getMessageTypeName(item.messageType);
       const isFavorite = state.favorites.some(fav =>
+        fav.source !== "network" &&
         fav.topic === item.topic && fav.message === item.message && fav.messageType === item.messageType
       );
 
@@ -1073,13 +1108,26 @@ function renderNetworkLogs() {
       const typeText = item.topic === "TCP/UDP 系统"
         ? "状态"
         : item.isSent ? getMessageTypeName(item.messageType) : "接收数据";
-      const actionButtons = item.topic === "TCP/UDP 系统"
-        ? ""
-        : `
+      const noteText = String(item.note || "").trim();
+      const isEditingNote = state.editingNetworkLogNoteIndex === index;
+      const noteEditor = isEditingNote ? `
+            <div class="publish-favorites-note-editor network-log-note-editor">
+              <textarea class="publish-favorites-note-input" data-network-log-index="${index}" rows="2" placeholder="输入备注，留空表示清除">${escapeHtml(item.note || "")}</textarea>
+              <div class="publish-favorites-note-editor-actions">
+                <button type="button" class="network-log-note-save-button publish-favorites-note-save-button" data-network-log-index="${index}">保存</button>
+                <button type="button" class="network-log-note-clear-button publish-favorites-note-clear-button" data-network-log-index="${index}">清空</button>
+                <button type="button" class="network-log-note-cancel-button publish-favorites-note-cancel-button">取消</button>
+              </div>
+            </div>
+      ` : "";
+      const actionButtons = `
           <div class="log-action-buttons">
-            <button type="button" class="network-log-favorite-button publish-history-favorite-button" data-network-log-index="${index}">${isNetworkFavorite(item) ? "★ 已收藏" : "☆ 收藏"}</button>
-            <button type="button" class="network-log-edit-button log-edit-button" data-network-log-index="${index}">再次编辑</button>
-            <button type="button" class="network-log-resend-button log-resend-button" data-network-log-index="${index}">再次发送</button>
+            <button type="button" class="network-log-note-button publish-favorites-note-button" data-network-log-index="${index}">备注</button>
+            ${item.topic === "TCP/UDP 系统" ? "" : `
+              <button type="button" class="network-log-favorite-button publish-history-favorite-button" data-network-log-index="${index}">${isNetworkFavorite(item) ? "★ 已收藏" : "☆ 收藏"}</button>
+              <button type="button" class="network-log-edit-button log-edit-button" data-network-log-index="${index}">再次编辑</button>
+              <button type="button" class="network-log-resend-button log-resend-button" data-network-log-index="${index}">再次发送</button>
+            `}
           </div>
         `;
 
@@ -1090,6 +1138,8 @@ function renderNetworkLogs() {
             <span>${escapeHtml(typeText)}</span>
           </div>
           <div class="log-body">
+            ${noteText ? `<div class="network-log-note-text">备注：${escapeHtml(noteText)}</div>` : ""}
+            ${noteEditor}
             <pre class="log-message">${escapeHtml(item.message ?? "")}</pre>
             ${actionButtons}
           </div>
@@ -1099,6 +1149,111 @@ function renderNetworkLogs() {
     .join("");
 
   elements.networkLogList.scrollTop = 0;
+}
+
+function renderNetworkTabs() {
+  elements.networkTabs.querySelectorAll("[data-network-tab]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.networkTab === state.networkTab);
+  });
+
+  elements.networkHistoryPanel.classList.toggle("active", state.networkTab === "history");
+  elements.networkFavoritesPanel.classList.toggle("active", state.networkTab === "favorites");
+
+  if (state.networkTab === "favorites") {
+    renderNetworkFavorites();
+  }
+}
+
+function renderNetworkFavorites() {
+  const hasNetworkFavorites = state.favorites.some(isNetworkFavoriteItem);
+  if (!hasNetworkFavorites) {
+    state.editingNetworkFavoriteNoteIndex = null;
+    elements.networkFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无 TCP/UDP 收藏<br><span class="muted-text">在 TCP/UDP 历史日志中点击“收藏”添加。</span></div>';
+    return;
+  }
+
+  const filteredFavorites = getFilteredNetworkFavorites();
+  if (!filteredFavorites.length) {
+    state.editingNetworkFavoriteNoteIndex = null;
+    elements.networkFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无匹配收藏</div>';
+    return;
+  }
+
+  elements.networkFavoritesList.innerHTML = filteredFavorites
+    .map(({ favorite, originalIndex }) => {
+      const timeText = new Date(favorite.time || favorite.createdAt || Date.now()).toLocaleString("zh-CN", {
+        hour12: false,
+      });
+      const topicColor = getTopicColor(favorite.topic);
+      const noteText = String(favorite.note || "").trim();
+      const endpoint = favorite.clientId || "默认目标";
+      const directionText = getNetworkDirectionText(favorite);
+      const titleText = noteText
+        ? `${escapeHtml(noteText)} · ${escapeHtml(favorite.topic)}`
+        : `${escapeHtml(favorite.topic)} · ${escapeHtml(endpoint)}`;
+      const isEditingNote = state.editingNetworkFavoriteNoteIndex === originalIndex;
+      const noteEditor = isEditingNote ? `
+            <div class="publish-favorites-note-editor">
+              <textarea class="publish-favorites-note-input" data-network-favorite-index="${originalIndex}" rows="2" placeholder="输入备注，留空表示清除">${escapeHtml(favorite.note || "")}</textarea>
+              <div class="publish-favorites-note-editor-actions">
+                <button type="button" class="network-favorites-note-save-button publish-favorites-note-save-button" data-network-favorite-index="${originalIndex}">保存</button>
+                <button type="button" class="network-favorites-note-clear-button publish-favorites-note-clear-button" data-network-favorite-index="${originalIndex}">清空</button>
+                <button type="button" class="network-favorites-note-cancel-button publish-favorites-note-cancel-button">取消</button>
+              </div>
+            </div>
+      ` : "";
+
+      return `
+        <article class="publish-favorites-item" style="--topic-color:${topicColor}" data-network-favorite-index="${originalIndex}">
+          <div class="publish-favorites-drag-handle" aria-hidden="true">NU</div>
+          <div class="publish-favorites-content">
+            <div class="publish-favorites-header">
+              <div class="publish-favorites-meta">
+                <span title="${escapeHtml([noteText, favorite.topic, endpoint].filter(Boolean).join(" · "))}" class="publish-favorites-topic">${titleText}</span>
+                <span class="publish-favorites-type">${escapeHtml(directionText)} · ${escapeHtml(getMessageTypeName(favorite.messageType))} · ${escapeHtml(endpoint)} · ${escapeHtml(timeText)}</span>
+              </div>
+              <div class="publish-favorites-actions">
+                <button type="button" class="network-favorites-note-button publish-favorites-note-button" data-network-favorite-index="${originalIndex}" title="编辑备注">备注</button>
+                <button type="button" class="network-favorites-edit-button publish-favorites-edit-button" data-network-favorite-index="${originalIndex}">再次编辑</button>
+                <button type="button" class="network-favorites-resend-button publish-favorites-resend-button" data-network-favorite-index="${originalIndex}">再次发送</button>
+                <button type="button" class="network-favorites-delete-button publish-favorites-delete-button" data-network-favorite-index="${originalIndex}">删除</button>
+              </div>
+            </div>
+            ${noteEditor}
+            <pre class="publish-favorites-message">${escapeHtml(favorite.message ?? "")}</pre>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function getFilteredNetworkFavorites() {
+  const keyword = state.networkFavoritesSearch.toLowerCase();
+
+  return state.favorites
+    .map((favorite, originalIndex) => ({ favorite, originalIndex }))
+    .filter(({ favorite }) => isNetworkFavoriteItem(favorite))
+    .filter(({ favorite }) => {
+      if (!keyword) {
+        return true;
+      }
+
+      const searchableText = [
+        favorite.note,
+        favorite.topic,
+        favorite.clientId,
+        favorite.clientIp,
+        getNetworkDirectionText(favorite),
+        favorite.message,
+        getMessageTypeName(favorite.messageType),
+        formatDateTime(favorite.time || favorite.createdAt),
+      ]
+        .map((value) => String(value ?? "").toLowerCase())
+        .join("\n");
+
+      return searchableText.includes(keyword);
+    });
 }
 
 function renderLogPauseButton() {
@@ -1179,6 +1334,30 @@ async function handleLogListClick(event) {
 }
 
 async function handleNetworkLogListClick(event) {
+  const saveNoteButton = event.target.closest(".network-log-note-save-button");
+  if (saveNoteButton) {
+    await saveNetworkLogNoteByIndex(Number(saveNoteButton.dataset.networkLogIndex));
+    return;
+  }
+
+  const clearNoteButton = event.target.closest(".network-log-note-clear-button");
+  if (clearNoteButton) {
+    await saveNetworkLogNoteByIndex(Number(clearNoteButton.dataset.networkLogIndex), "");
+    return;
+  }
+
+  const cancelNoteButton = event.target.closest(".network-log-note-cancel-button");
+  if (cancelNoteButton) {
+    cancelNetworkLogNoteEdit();
+    return;
+  }
+
+  const noteButton = event.target.closest(".network-log-note-button");
+  if (noteButton) {
+    editNetworkLogNoteByIndex(Number(noteButton.dataset.networkLogIndex));
+    return;
+  }
+
   const favoriteButton = event.target.closest(".network-log-favorite-button");
   if (favoriteButton) {
     toggleNetworkFavoriteByIndex(Number(favoriteButton.dataset.networkLogIndex));
@@ -1197,6 +1376,85 @@ async function handleNetworkLogListClick(event) {
   }
 
   await resendNetworkLogItemByIndex(Number(resendButton.dataset.networkLogIndex), resendButton);
+}
+
+async function handleNetworkLogListKeydown(event) {
+  const noteInput = event.target.closest(".publish-favorites-note-input[data-network-log-index]");
+  if (!noteInput) {
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelNetworkLogNoteEdit();
+    return;
+  }
+
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    await saveNetworkLogNoteByIndex(Number(noteInput.dataset.networkLogIndex));
+  }
+}
+
+async function handleNetworkFavoritesClick(event) {
+  const saveNoteButton = event.target.closest(".network-favorites-note-save-button");
+  if (saveNoteButton) {
+    await saveNetworkFavoriteNoteByIndex(Number(saveNoteButton.dataset.networkFavoriteIndex));
+    return;
+  }
+
+  const clearNoteButton = event.target.closest(".network-favorites-note-clear-button");
+  if (clearNoteButton) {
+    await saveNetworkFavoriteNoteByIndex(Number(clearNoteButton.dataset.networkFavoriteIndex), "");
+    return;
+  }
+
+  const cancelNoteButton = event.target.closest(".network-favorites-note-cancel-button");
+  if (cancelNoteButton) {
+    cancelNetworkFavoriteNoteEdit();
+    return;
+  }
+
+  const noteButton = event.target.closest(".network-favorites-note-button");
+  if (noteButton) {
+    editNetworkFavoriteNoteByIndex(Number(noteButton.dataset.networkFavoriteIndex));
+    return;
+  }
+
+  const editButton = event.target.closest(".network-favorites-edit-button");
+  if (editButton) {
+    editNetworkFavoriteByIndex(Number(editButton.dataset.networkFavoriteIndex));
+    return;
+  }
+
+  const resendButton = event.target.closest(".network-favorites-resend-button");
+  if (resendButton) {
+    await resendNetworkFavoriteByIndex(Number(resendButton.dataset.networkFavoriteIndex), resendButton);
+    return;
+  }
+
+  const deleteButton = event.target.closest(".network-favorites-delete-button");
+  if (deleteButton) {
+    deleteNetworkFavoriteByIndex(Number(deleteButton.dataset.networkFavoriteIndex));
+  }
+}
+
+async function handleNetworkFavoritesKeydown(event) {
+  const noteInput = event.target.closest(".publish-favorites-note-input[data-network-favorite-index]");
+  if (!noteInput) {
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelNetworkFavoriteNoteEdit();
+    return;
+  }
+
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    await saveNetworkFavoriteNoteByIndex(Number(noteInput.dataset.networkFavoriteIndex));
+  }
 }
 
 function toggleLogFormat(logIndex) {
@@ -1251,6 +1509,7 @@ function toggleFavoriteByIndex(historyIndex) {
   }
 
   const existingIndex = state.favorites.findIndex(fav =>
+    fav.source !== "network" &&
     fav.topic === historyItem.topic && fav.message === historyItem.message && fav.messageType === historyItem.messageType
   );
 
@@ -1344,13 +1603,13 @@ async function handlePublishFavoritesKeydown(event) {
 }
 
 function renderPublishFavorites() {
-  if (!state.favorites.length) {
+  const filteredFavorites = getFilteredPublishFavorites();
+
+  if (!state.favorites.some((favorite) => favorite.source !== "network")) {
     state.editingFavoriteNoteIndex = null;
     elements.publishFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无收藏消息<br><span class="muted-text">在历史发布中点击"收藏"按钮添加收藏</span></div>';
     return;
   }
-
-  const filteredFavorites = getFilteredPublishFavorites();
 
   if (!filteredFavorites.length) {
     state.editingFavoriteNoteIndex = null;
@@ -1415,6 +1674,7 @@ function getFilteredPublishFavorites() {
 
   return state.favorites
     .map((favorite, originalIndex) => ({ favorite, originalIndex }))
+    .filter(({ favorite }) => favorite.source !== "network")
     .filter(({ favorite }) => {
       if (!keyword) {
         return true;
@@ -1643,6 +1903,200 @@ function editNetworkLogItemByIndex(logIndex) {
 
   fillNetworkSendFormFromLog(logItem);
   showToast("已填入 TCP/UDP 发送区域");
+}
+
+function editNetworkLogNoteByIndex(logIndex) {
+  const logItem = state.networkLogs[logIndex];
+  if (!logItem) {
+    showToast("日志已变化，请重新选择", true);
+    return;
+  }
+
+  state.editingNetworkLogNoteIndex = logIndex;
+  renderNetworkLogs();
+  focusNetworkLogNoteInput(logIndex);
+}
+
+async function saveNetworkLogNoteByIndex(logIndex, forcedNote) {
+  const logItem = state.networkLogs[logIndex];
+  if (!logItem) {
+    showToast("日志已变化，请重新选择", true);
+    return;
+  }
+
+  const noteInput = elements.networkLogList.querySelector(
+    `.publish-favorites-note-input[data-network-log-index="${logIndex}"]`
+  );
+  const nextNote = forcedNote ?? noteInput?.value ?? "";
+
+  logItem.note = nextNote.trim();
+  state.editingNetworkLogNoteIndex = null;
+
+  // 如果这条发送日志已经收藏，同步备注到收藏项，避免历史日志和收藏列表备注不一致。
+  const favoriteItem = state.favorites.find((favorite) => isSameNetworkFavorite(favorite, logItem));
+  if (favoriteItem) {
+    favoriteItem.note = logItem.note;
+    await saveFavorites();
+    if (state.networkTab === "favorites") {
+      renderNetworkFavorites();
+    }
+  }
+
+  renderNetworkLogs();
+  showToast(logItem.note ? "备注已更新" : "备注已清空");
+}
+
+function cancelNetworkLogNoteEdit() {
+  state.editingNetworkLogNoteIndex = null;
+  renderNetworkLogs();
+}
+
+function focusNetworkLogNoteInput(logIndex) {
+  requestAnimationFrame(() => {
+    const noteInput = elements.networkLogList.querySelector(
+      `.publish-favorites-note-input[data-network-log-index="${logIndex}"]`
+    );
+    if (!noteInput) {
+      return;
+    }
+
+    noteInput.focus();
+    noteInput.select();
+  });
+}
+
+function toggleNetworkFavoriteByIndex(logIndex) {
+  const logItem = state.networkLogs[logIndex];
+  if (!logItem || logItem.topic === "TCP/UDP 系统") {
+    showToast("当前日志不支持收藏", true);
+    return;
+  }
+
+  const existingIndex = state.favorites.findIndex((favorite) => isSameNetworkFavorite(favorite, logItem));
+  if (existingIndex >= 0) {
+    state.favorites.splice(existingIndex, 1);
+    state.editingNetworkFavoriteNoteIndex = null;
+    showToast("已取消收藏");
+  } else {
+    const favoriteItem = createNetworkFavoriteItem(logItem);
+    state.favorites.push(favoriteItem);
+    state.networkTab = "favorites";
+    state.editingNetworkFavoriteNoteIndex = state.favorites.length - 1;
+    showToast("已加入 TCP/UDP 收藏，可直接填写备注");
+  }
+
+  saveFavorites();
+  renderNetworkLogs();
+  renderNetworkTabs();
+  if (state.editingNetworkFavoriteNoteIndex !== null) {
+    focusNetworkFavoriteNoteInput(state.editingNetworkFavoriteNoteIndex);
+  }
+}
+
+function deleteNetworkFavoriteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isNetworkFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  state.favorites.splice(favoriteIndex, 1);
+  state.editingNetworkFavoriteNoteIndex = null;
+  saveFavorites();
+  renderNetworkFavorites();
+  renderNetworkLogs();
+  showToast("已删除 TCP/UDP 收藏");
+}
+
+function editNetworkFavoriteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isNetworkFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  fillNetworkSendFormFromLog(favoriteItem);
+  state.networkTab = "history";
+  renderNetworkTabs();
+  showToast("已填入 TCP/UDP 发送区域");
+}
+
+async function resendNetworkFavoriteByIndex(favoriteIndex, button) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isNetworkFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  try {
+    button.disabled = true;
+    await sendNetworkLogItem(favoriteItem);
+    showToast("TCP/UDP 收藏已再次发送");
+  } catch (error) {
+    showToast(error.message || "TCP/UDP 收藏发送失败", true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function editNetworkFavoriteNoteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isNetworkFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  state.editingNetworkFavoriteNoteIndex = favoriteIndex;
+  renderNetworkFavorites();
+  focusNetworkFavoriteNoteInput(favoriteIndex);
+}
+
+async function saveNetworkFavoriteNoteByIndex(favoriteIndex, forcedNote) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isNetworkFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  const noteInput = elements.networkFavoritesList.querySelector(
+    `.publish-favorites-note-input[data-network-favorite-index="${favoriteIndex}"]`
+  );
+  const nextNote = forcedNote ?? noteInput?.value ?? "";
+
+  favoriteItem.note = nextNote.trim();
+  state.editingNetworkFavoriteNoteIndex = null;
+  syncNetworkLogNoteFromFavorite(favoriteItem);
+  await saveFavorites();
+  renderNetworkFavorites();
+  renderNetworkLogs();
+  showToast(favoriteItem.note ? "备注已更新" : "备注已清空");
+}
+
+function cancelNetworkFavoriteNoteEdit() {
+  state.editingNetworkFavoriteNoteIndex = null;
+  renderNetworkFavorites();
+}
+
+function focusNetworkFavoriteNoteInput(favoriteIndex) {
+  requestAnimationFrame(() => {
+    const noteInput = elements.networkFavoritesList.querySelector(
+      `.publish-favorites-note-input[data-network-favorite-index="${favoriteIndex}"]`
+    );
+    if (!noteInput) {
+      return;
+    }
+
+    noteInput.focus();
+    noteInput.select();
+  });
+}
+
+function syncNetworkLogNoteFromFavorite(favoriteItem) {
+  state.networkLogs.forEach((logItem) => {
+    if (isSameNetworkFavorite(favoriteItem, logItem)) {
+      logItem.note = favoriteItem.note || "";
+    }
+  });
 }
 
 async function resendPublishHistoryByIndex(historyIndex, button) {
@@ -2008,7 +2462,8 @@ function getTcpServerTargetFromLog(item) {
     return "";
   }
 
-  return state.tcpServerClients.some((client) => client.id === clientId) ? clientId : "";
+  // 保留原始客户端 ID，让主进程在客户端已断开时明确报错，避免误退化为“广播全部客户端”。
+  return clientId;
 }
 
 function parseEndpoint(value) {
@@ -2059,6 +2514,7 @@ function getConnectionPayload() {
     udpClientPort: Number(elements.udpClientPortInput.value) || 9000,
     udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
+    networkSendType: Number(elements.networkMessageTypeSelect.value) || 1,
     subscriptions: [...state.subscriptions],
   };
 }
@@ -2117,6 +2573,50 @@ function normalizeNetworkLog(item) {
   }
 
   return item;
+}
+
+function isNetworkFavoriteItem(item) {
+  return item?.source === "network";
+}
+
+function isNetworkFavorite(item) {
+  return state.favorites.some((favorite) => isSameNetworkFavorite(favorite, item));
+}
+
+function isSameNetworkFavorite(favorite, item) {
+  const favoriteIsSent = Object.prototype.hasOwnProperty.call(favorite, "isSent")
+    ? Boolean(favorite.isSent)
+    : Boolean(item.isSent);
+
+  return isNetworkFavoriteItem(favorite)
+    && favorite.topic === item.topic
+    && favoriteIsSent === Boolean(item.isSent)
+    && String(favorite.clientId || "") === String(item.clientId || "")
+    && Number(favorite.messageType) === Number(item.messageType)
+    && String(favorite.message ?? "") === String(item.message ?? "");
+}
+
+function createNetworkFavoriteItem(item) {
+  return {
+    source: "network",
+    time: item.time || new Date().toISOString(),
+    topic: item.topic,
+    message: String(item.message ?? ""),
+    messageType: Number(item.messageType) || 0,
+    isSent: Boolean(item.isSent),
+    clientId: String(item.clientId || ""),
+    clientIp: String(item.clientIp || ""),
+    note: String(item.note || "").trim(),
+    createdAt: Date.now(),
+  };
+}
+
+function getNetworkDirectionText(item) {
+  if (!Object.prototype.hasOwnProperty.call(item || {}, "isSent")) {
+    return "方向未知";
+  }
+
+  return item.isSent ? "发送" : "接收";
 }
 
 function getTopicColor(topic) {
@@ -2810,6 +3310,58 @@ function handleCalcXOR() {
   } catch (error) {
     converterElements.xorResultOutput.value = "";
     showToast(error.message || "XOR 计算失败", true);
+  }
+}
+
+// 文本转 ASCII 码
+function handleTextToAscii() {
+  const input = converterElements.asciiTextInput.value;
+  if (!input) {
+    showToast("请输入文本内容", true);
+    return;
+  }
+
+  try {
+    // 将每个字符转换为 ASCII 码（Unicode 码点）
+    const asciiCodes = [];
+    for (const char of input) {
+      asciiCodes.push(String(char.charCodeAt(0)));
+    }
+    converterElements.asciiCodeOutput.value = asciiCodes.join(" ");
+    showToast("转换成功");
+  } catch (error) {
+    converterElements.asciiCodeOutput.value = "";
+    showToast(error.message || "转换失败", true);
+  }
+}
+
+// ASCII 码转文本
+function handleAsciiToText() {
+  const input = converterElements.asciiCodeInput.value.trim();
+  if (!input) {
+    showToast("请输入 ASCII 码", true);
+    return;
+  }
+
+  try {
+    // 支持空格分隔的多个 ASCII 码
+    const asciiBytes = input.split(/\s+/).filter(Boolean);
+    const text = asciiBytes.map((code) => {
+      const num = Number.parseInt(code, 10);
+      if (Number.isNaN(num)) {
+        throw new Error(`无效的 ASCII 码：${code}`);
+      }
+      if (num < 0 || num > 65535) {
+        throw new Error(`数值超出有效范围 (0-65535): ${code}`);
+      }
+      return String.fromCharCode(num);
+    }).join("");
+
+    converterElements.asciiTextOutput.value = text;
+    showToast("转换成功");
+  } catch (error) {
+    converterElements.asciiTextOutput.value = "";
+    showToast(error.message || "转换失败", true);
   }
 }
 

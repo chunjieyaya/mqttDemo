@@ -343,6 +343,38 @@
                 <textarea id="xor-result-output" rows="2" readonly></textarea>
               </label>
             </div>
+
+            <div class="converter-section">
+              <h3>文本转 ASCII 码</h3>
+              <label class="field">
+                <span>文本输入</span>
+                <textarea id="ascii-text-input" rows="3" placeholder="例如：Hello 或 你好"></textarea>
+              </label>
+              <div class="action-row">
+                <button id="convert-ascii-button" class="primary-button">转换</button>
+                <button id="clear-ascii-button" class="ghost-button">清空</button>
+              </div>
+              <label class="field">
+                <span>ASCII 码输出（空格分隔）</span>
+                <textarea id="ascii-code-output" rows="3" readonly></textarea>
+              </label>
+            </div>
+
+            <div class="converter-section">
+              <h3>ASCII 码转文本</h3>
+              <label class="field">
+                <span>ASCII 码输入（空格分隔）</span>
+                <textarea id="ascii-code-input" rows="3" placeholder="例如：72 101 108 108 111"></textarea>
+              </label>
+              <div class="action-row">
+                <button id="convert-to-text-button" class="primary-button">转换</button>
+                <button id="clear-ascii-text-button" class="ghost-button">清空</button>
+              </div>
+              <label class="field">
+                <span>文本输出</span>
+                <textarea id="ascii-text-output" rows="3" readonly></textarea>
+              </label>
+            </div>
           </div>
         </section>
       </div>

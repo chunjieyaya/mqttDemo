@@ -2975,6 +2975,10 @@ button {
   display: none;
 }
 
+.network-range-field[hidden] {
+  display: none;
+}
+
 .network-sidebar .primary-button,
 .network-sidebar .secondary-button,
 .network-sidebar .ghost-button {

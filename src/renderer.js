@@ -121,13 +121,21 @@ const elements = {
   tcpServerBadge: document.querySelector("#tcp-server-badge"),
   udpClientBadge: document.querySelector("#udp-client-badge"),
   udpServerBadge: document.querySelector("#udp-server-badge"),
+  tcpClientHostField: document.querySelector("#tcp-client-host-field"),
   tcpClientHostInput: document.querySelector("#tcp-client-host-input"),
+  tcpClientTargetModeSelect: document.querySelector("#tcp-client-target-mode-select"),
+  tcpClientIpRangeField: document.querySelector("#tcp-client-ip-range-field"),
+  tcpClientIpRangeInput: document.querySelector("#tcp-client-ip-range-input"),
   tcpClientPortInput: document.querySelector("#tcp-client-port-input"),
   tcpClientToggleButton: document.querySelector("#tcp-client-toggle-button"),
   tcpServerPortInput: document.querySelector("#tcp-server-port-input"),
   tcpServerToggleButton: document.querySelector("#tcp-server-toggle-button"),
   tcpServerStatusText: document.querySelector("#tcp-server-status-text"),
+  udpClientHostField: document.querySelector("#udp-client-host-field"),
   udpClientHostInput: document.querySelector("#udp-client-host-input"),
+  udpClientTargetModeSelect: document.querySelector("#udp-client-target-mode-select"),
+  udpClientIpRangeField: document.querySelector("#udp-client-ip-range-field"),
+  udpClientIpRangeInput: document.querySelector("#udp-client-ip-range-input"),
   udpClientPortInput: document.querySelector("#udp-client-port-input"),
   udpClientLocalPortInput: document.querySelector("#udp-client-local-port-input"),
   udpClientToggleButton: document.querySelector("#udp-client-toggle-button"),
@@ -308,8 +316,16 @@ function bindEvents() {
   });
 
   elements.tcpClientToggleButton.addEventListener("click", handleTcpClientToggle);
+  elements.tcpClientTargetModeSelect.addEventListener("change", () => {
+    renderNetworkClientTargetModes();
+    scheduleConfigSync();
+  });
   elements.tcpServerToggleButton.addEventListener("click", handleTcpServerToggle);
   elements.udpClientToggleButton.addEventListener("click", handleUdpClientToggle);
+  elements.udpClientTargetModeSelect.addEventListener("change", () => {
+    renderNetworkClientTargetModes();
+    scheduleConfigSync();
+  });
   elements.udpServerToggleButton.addEventListener("click", handleUdpServerToggle);
   elements.networkSendButton.addEventListener("click", handleNetworkSend);
   elements.networkFormatButton.addEventListener("click", handleNetworkFormat);
@@ -432,9 +448,11 @@ function bindEvents() {
     elements.passwordInput,
     elements.clientIdInput,
     elements.tcpClientHostInput,
+    elements.tcpClientIpRangeInput,
     elements.tcpClientPortInput,
     elements.tcpServerPortInput,
     elements.udpClientHostInput,
+    elements.udpClientIpRangeInput,
     elements.udpClientPortInput,
     elements.udpClientLocalPortInput,
     elements.udpServerPortInput,
@@ -630,9 +648,13 @@ function applyState(nextState) {
   elements.passwordInput.value = nextState.config?.password || "";
   elements.clientIdInput.value = clientId;
   elements.tcpClientHostInput.value = nextState.config?.tcpClientHost || "";
+  elements.tcpClientTargetModeSelect.value = normalizeNetworkTargetMode(nextState.config?.tcpClientTargetMode);
+  elements.tcpClientIpRangeInput.value = nextState.config?.tcpClientIpRange || "";
   elements.tcpClientPortInput.value = String(nextState.config?.tcpClientPort || 9000);
   elements.tcpServerPortInput.value = String(nextState.config?.tcpServerListenPort || 9000);
   elements.udpClientHostInput.value = nextState.config?.udpClientHost || "";
+  elements.udpClientTargetModeSelect.value = normalizeNetworkTargetMode(nextState.config?.udpClientTargetMode);
+  elements.udpClientIpRangeInput.value = nextState.config?.udpClientIpRange || "";
   elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
@@ -651,6 +673,7 @@ function renderAll() {
   renderLogPauseButton();
   renderLogs();
   renderNetworkState();
+  renderNetworkClientTargetModes();
   renderNetworkLogs();
   renderNetworkTabs();
   renderLanScan();
@@ -837,6 +860,7 @@ function renderNetworkState() {
     : "UDP 服务端未启动";
 
   renderNetworkSendTargets();
+  renderNetworkClientTargetModes();
 }
 
 function setStatusBadge(element, isActive, text) {
@@ -858,6 +882,28 @@ function renderNetworkSendTargets() {
       }));
     elements.networkTcpClientTargetSelect.innerHTML = options.join("");
   }
+}
+
+function renderNetworkClientTargetModes() {
+  const isTcpRangeMode = getTcpClientTargetMode() === "range";
+  const isUdpRangeMode = getUdpClientTargetMode() === "range";
+
+  elements.tcpClientHostField.hidden = isTcpRangeMode;
+  elements.tcpClientIpRangeField.hidden = !isTcpRangeMode;
+  elements.tcpClientToggleButton.hidden = isTcpRangeMode;
+  elements.tcpClientBadge.textContent = isTcpRangeMode
+    ? "IP 段"
+    : state.tcpClientConnected ? "已连接" : "未连接";
+  elements.tcpClientBadge.classList.toggle("connected", isTcpRangeMode || state.tcpClientConnected);
+  elements.tcpClientBadge.classList.toggle("disconnected", !isTcpRangeMode && !state.tcpClientConnected);
+
+  elements.udpClientHostField.hidden = isUdpRangeMode;
+  elements.udpClientIpRangeField.hidden = !isUdpRangeMode;
+  elements.udpClientBadge.textContent = isUdpRangeMode
+    ? state.udpClientReady ? "群发就绪" : "未打开"
+    : state.udpClientReady ? "已打开" : "未打开";
+  elements.udpClientBadge.classList.toggle("connected", state.udpClientReady);
+  elements.udpClientBadge.classList.toggle("disconnected", !state.udpClientReady);
 }
 
 function renderSubscriptions() {
@@ -2225,6 +2271,11 @@ async function handlePublish() {
 }
 
 async function handleTcpClientToggle() {
+  if (getTcpClientTargetMode() === "range") {
+    showToast("IP 段模式无需先连接，填写内容后直接发送", true);
+    return;
+  }
+
   try {
     elements.tcpClientToggleButton.disabled = true;
 
@@ -2278,7 +2329,7 @@ async function handleUdpClientToggle() {
     }
 
     await window.mqttApi.openUdpClient({
-      host: elements.udpClientHostInput.value.trim(),
+      host: getUdpClientTargetMode() === "range" ? "" : elements.udpClientHostInput.value.trim(),
       port: getPortValue(elements.udpClientPortInput, 9000),
       localPort: getOptionalPortValue(elements.udpClientLocalPortInput),
     });
@@ -2320,29 +2371,43 @@ async function handleNetworkSend() {
 
   try {
     elements.networkSendButton.disabled = true;
+    let sendResult = null;
 
     if (channel === "tcp-client") {
-      await window.mqttApi.sendTcpClient(payload);
+      if (getTcpClientTargetMode() === "range") {
+        sendResult = await window.mqttApi.sendTcpClient({
+          ...payload,
+          ipRange: getRequiredIpRange(elements.tcpClientIpRangeInput),
+          port: getPortValue(elements.tcpClientPortInput, 9000),
+        });
+      } else {
+        sendResult = await window.mqttApi.sendTcpClient(payload);
+      }
     } else if (channel === "tcp-server") {
-      await window.mqttApi.sendTcpServer({
+      sendResult = await window.mqttApi.sendTcpServer({
         ...payload,
         clientId: elements.networkTcpClientTargetSelect.value,
       });
     } else if (channel === "udp-client") {
-      await window.mqttApi.sendUdpClient({
+      const udpPayload = {
         ...payload,
-        host: elements.udpClientHostInput.value.trim(),
         port: getPortValue(elements.udpClientPortInput, 9000),
-      });
+      };
+      if (getUdpClientTargetMode() === "range") {
+        udpPayload.ipRange = getRequiredIpRange(elements.udpClientIpRangeInput);
+      } else {
+        udpPayload.host = elements.udpClientHostInput.value.trim();
+      }
+      sendResult = await window.mqttApi.sendUdpClient(udpPayload);
     } else if (channel === "udp-server") {
-      await window.mqttApi.sendUdpServer({
+      sendResult = await window.mqttApi.sendUdpServer({
         ...payload,
         host: elements.networkUdpTargetHostInput.value.trim(),
         port: getPortValue(elements.networkUdpTargetPortInput, 9000),
       });
     }
 
-    showToast("TCP/UDP 内容已发送");
+    showToast(getNetworkSendSuccessText(sendResult));
   } catch (error) {
     showToast(error.message || "TCP/UDP 发送失败", true);
   } finally {
@@ -2373,6 +2438,16 @@ async function sendNetworkLogItem(item) {
   };
 
   if (item.topic === "TCP 客户端") {
+    const endpoint = parseEndpoint(item.clientId);
+    if (endpoint.host && parseIpRange(endpoint.host)) {
+      await window.mqttApi.sendTcpClient({
+        ...payload,
+        ipRange: endpoint.host,
+        port: endpoint.port || getPortValue(elements.tcpClientPortInput, 9000),
+      });
+      return;
+    }
+
     await window.mqttApi.sendTcpClient(payload);
     return;
   }
@@ -2387,6 +2462,15 @@ async function sendNetworkLogItem(item) {
 
   if (item.topic === "UDP 客户端") {
     const endpoint = parseEndpoint(item.clientId);
+    if (endpoint.host && parseIpRange(endpoint.host)) {
+      await window.mqttApi.sendUdpClient({
+        ...payload,
+        ipRange: endpoint.host,
+        port: endpoint.port || getPortValue(elements.udpClientPortInput, 9000),
+      });
+      return;
+    }
+
     await window.mqttApi.sendUdpClient({
       ...payload,
       host: endpoint.host || elements.udpClientHostInput.value.trim(),
@@ -2419,16 +2503,34 @@ function fillNetworkSendFormFromLog(item) {
   elements.networkMessageTypeSelect.value = String(Number(item.messageType) || 0);
   elements.networkMessageInput.value = String(item.message ?? "");
 
-  if (channel === "tcp-server") {
+  if (channel === "tcp-client") {
+    if (endpoint.host && parseIpRange(endpoint.host)) {
+      elements.tcpClientTargetModeSelect.value = "range";
+      elements.tcpClientIpRangeInput.value = endpoint.host;
+    } else if (endpoint.host) {
+      elements.tcpClientTargetModeSelect.value = "single";
+      elements.tcpClientHostInput.value = endpoint.host;
+    }
+    if (endpoint.port) {
+      elements.tcpClientPortInput.value = String(endpoint.port);
+    }
+    renderNetworkClientTargetModes();
+    renderNetworkSendTargets();
+  } else if (channel === "tcp-server") {
     renderNetworkSendTargets();
     elements.networkTcpClientTargetSelect.value = getTcpServerTargetFromLog(item);
   } else if (channel === "udp-client") {
-    if (endpoint.host) {
+    if (endpoint.host && parseIpRange(endpoint.host)) {
+      elements.udpClientTargetModeSelect.value = "range";
+      elements.udpClientIpRangeInput.value = endpoint.host;
+    } else if (endpoint.host) {
+      elements.udpClientTargetModeSelect.value = "single";
       elements.udpClientHostInput.value = endpoint.host;
     }
     if (endpoint.port) {
       elements.udpClientPortInput.value = String(endpoint.port);
     }
+    renderNetworkClientTargetModes();
     renderNetworkSendTargets();
   } else if (channel === "udp-server") {
     if (endpoint.host) {
@@ -2464,6 +2566,40 @@ function getTcpServerTargetFromLog(item) {
 
   // 保留原始客户端 ID，让主进程在客户端已断开时明确报错，避免误退化为“广播全部客户端”。
   return clientId;
+}
+
+function getTcpClientTargetMode() {
+  return normalizeNetworkTargetMode(elements.tcpClientTargetModeSelect.value);
+}
+
+function getUdpClientTargetMode() {
+  return normalizeNetworkTargetMode(elements.udpClientTargetModeSelect.value);
+}
+
+function normalizeNetworkTargetMode(value) {
+  return value === "range" ? "range" : "single";
+}
+
+function getRequiredIpRange(input) {
+  const ipRange = input.value.trim();
+  if (!ipRange) {
+    throw new Error("请输入 IP 段");
+  }
+  if (!parseIpRange(ipRange)) {
+    throw new Error("IP 段格式错误，例如：10.0.3.1-10.0.3.254");
+  }
+  return ipRange;
+}
+
+function getNetworkSendSuccessText(result) {
+  const total = Number(result?.total) || 0;
+  if (total > 1) {
+    const sent = Number(result?.sent) || 0;
+    const failed = Number(result?.failed) || 0;
+    return `TCP/UDP 内容已发送：成功 ${sent}/${total}，失败 ${failed}`;
+  }
+
+  return "TCP/UDP 内容已发送";
 }
 
 function parseEndpoint(value) {
@@ -2508,9 +2644,13 @@ function getConnectionPayload() {
     password: elements.passwordInput.value,
     clientId: elements.clientIdInput.value.trim() || createDefaultClientId(),
     tcpClientHost: elements.tcpClientHostInput.value.trim(),
+    tcpClientTargetMode: getTcpClientTargetMode(),
+    tcpClientIpRange: elements.tcpClientIpRangeInput.value.trim(),
     tcpClientPort: Number(elements.tcpClientPortInput.value) || 9000,
     tcpServerListenPort: Number(elements.tcpServerPortInput.value) || 9000,
     udpClientHost: elements.udpClientHostInput.value.trim(),
+    udpClientTargetMode: getUdpClientTargetMode(),
+    udpClientIpRange: elements.udpClientIpRangeInput.value.trim(),
     udpClientPort: Number(elements.udpClientPortInput.value) || 9000,
     udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,

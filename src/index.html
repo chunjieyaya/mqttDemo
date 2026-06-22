@@ -388,14 +388,29 @@
                 <span id="tcp-client-badge" class="status-badge disconnected">未连接</span>
               </div>
 
-              <label class="field">
+              <label id="tcp-client-host-field" class="field">
                 <span>服务器</span>
                 <input id="tcp-client-host-input" type="text" placeholder="localhost" />
               </label>
 
-              <label class="field">
-                <span>端口</span>
-                <input id="tcp-client-port-input" type="number" placeholder="9000" min="1" max="65535" />
+              <div class="grid-two">
+                <label class="field">
+                  <span>目标模式</span>
+                  <select id="tcp-client-target-mode-select">
+                    <option value="single">单地址连接</option>
+                    <option value="range">IP 段群发</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>端口</span>
+                  <input id="tcp-client-port-input" type="number" placeholder="9000" min="1" max="65535" />
+                </label>
+              </div>
+
+              <label id="tcp-client-ip-range-field" class="field network-range-field" hidden>
+                <span>IP 段</span>
+                <input id="tcp-client-ip-range-input" type="text" placeholder="例如：10.0.3.1-10.0.3.254" />
               </label>
 
               <button id="tcp-client-toggle-button" class="primary-button" type="button">连接</button>
@@ -422,9 +437,22 @@
                 <span id="udp-client-badge" class="status-badge disconnected">未打开</span>
               </div>
 
-              <label class="field">
+              <label id="udp-client-host-field" class="field">
                 <span>目标地址</span>
                 <input id="udp-client-host-input" type="text" placeholder="localhost" />
+              </label>
+
+              <label class="field">
+                <span>目标模式</span>
+                <select id="udp-client-target-mode-select">
+                  <option value="single">单地址发送</option>
+                  <option value="range">IP 段群发</option>
+                </select>
+              </label>
+
+              <label id="udp-client-ip-range-field" class="field network-range-field" hidden>
+                <span>IP 段</span>
+                <input id="udp-client-ip-range-input" type="text" placeholder="例如：10.0.3.1-10.0.3.254" />
               </label>
 
               <div class="grid-two">

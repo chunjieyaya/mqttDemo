@@ -21,9 +21,13 @@ const DEFAULT_CONFIG = {
   clientId: "",
   tcpClientHost: "localhost",
   tcpClientPort: 9000,
+  tcpClientTargetMode: "single",
+  tcpClientIpRange: "",
   tcpServerListenPort: 9000,
   udpClientHost: "localhost",
   udpClientPort: 9000,
+  udpClientTargetMode: "single",
+  udpClientIpRange: "",
   udpClientLocalPort: 0,
   udpServerListenPort: 9000,
   networkSendType: 1,
@@ -33,6 +37,8 @@ const DEFAULT_CONFIG = {
 const MAX_PUBLISH_HISTORY = 100;
 const MAX_LAN_SCAN_HOSTS = 512;
 const LAN_SCAN_CONCURRENCY = 48;
+const NETWORK_BATCH_SEND_CONCURRENCY = 32;
+const TCP_BATCH_CONNECT_TIMEOUT = 1800;
 const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
 
 class MqttService {
@@ -182,8 +188,12 @@ class MqttService {
       port: Number(partialConfig.port ?? this.config.port) || 1883,
       serverListenPort: Number(partialConfig.serverListenPort ?? this.config.serverListenPort) || 1883,
       tcpClientPort: Number(partialConfig.tcpClientPort ?? this.config.tcpClientPort) || 9000,
+      tcpClientTargetMode: normalizeNetworkTargetMode(partialConfig.tcpClientTargetMode ?? this.config.tcpClientTargetMode),
+      tcpClientIpRange: String(partialConfig.tcpClientIpRange ?? this.config.tcpClientIpRange ?? "").trim(),
       tcpServerListenPort: Number(partialConfig.tcpServerListenPort ?? this.config.tcpServerListenPort) || 9000,
       udpClientPort: Number(partialConfig.udpClientPort ?? this.config.udpClientPort) || 9000,
+      udpClientTargetMode: normalizeNetworkTargetMode(partialConfig.udpClientTargetMode ?? this.config.udpClientTargetMode),
+      udpClientIpRange: String(partialConfig.udpClientIpRange ?? this.config.udpClientIpRange ?? "").trim(),
       udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
       networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
@@ -846,6 +856,32 @@ class MqttService {
   }
 
   async sendTcpClient(payload) {
+    const ipRange = String(payload?.ipRange || "").trim();
+    if (ipRange) {
+      // IP 段群发使用短连接逐个发送，避免破坏原来的 TCP 客户端长连接状态。
+      const port = Number(payload?.port ?? this.config.tcpClientPort) || 9000;
+      if (port < 1 || port > 65535) {
+        throw new Error("端口范围必须是 1-65535");
+      }
+
+      const messageType = Number(payload?.messageType) || 0;
+      const content = String(payload?.message ?? "");
+      const buffer = convertToPayload(content, messageType);
+      const targets = expandIpRange(ipRange);
+      const result = await sendTcpBatch(targets, port, buffer);
+
+      this.pushLog({
+        topic: "TCP 客户端",
+        message: content,
+        isSent: true,
+        messageType,
+        clientId: `${ipRange}:${port}`,
+        clientIp: getLocalIPv4(),
+      });
+      this.pushSystemLog(`[TCP 客户端] IP 段发送完成：成功 ${result.sent}/${result.total}，失败 ${result.failed}`);
+      return result;
+    }
+
     if (!this.tcpClient || !this.tcpClientConnected) {
       throw new Error("请先连接 TCP 服务器");
     }
@@ -863,6 +899,7 @@ class MqttService {
       clientId: `${this.tcpClient.remoteAddress || this.config.tcpClientHost}:${this.tcpClient.remotePort || this.config.tcpClientPort}`,
       clientIp: getLocalIPv4(),
     });
+    return { sent: 1, total: 1, failed: 0 };
   }
 
   async startTcpServer(config) {
@@ -998,6 +1035,7 @@ class MqttService {
       clientId: targetClientId || `广播 ${targets.length} 个客户端`,
       clientIp: getLocalIPv4(),
     });
+    return { sent: targets.length, total: targets.length, failed: 0 };
   }
 
   async openUdpClient(config) {
@@ -1008,9 +1046,6 @@ class MqttService {
     const host = String(config?.host ?? this.config.udpClientHost ?? "").trim();
     const port = Number(config?.port ?? this.config.udpClientPort) || 9000;
     const localPort = Number(config?.localPort ?? this.config.udpClientLocalPort) || 0;
-    if (!host) {
-      throw new Error("请输入 UDP 目标地址");
-    }
 
     await this.updateConfig({
       udpClientHost: host,
@@ -1047,7 +1082,8 @@ class MqttService {
     await bindUdpSocket(socket, localPort);
     this.udpClientReady = true;
     this.emitState();
-    this.pushSystemLog(`[UDP 客户端] 已打开，本地端口: ${socket.address().port}，目标: ${host}:${port}`);
+    const targetText = host ? `${host}:${port}` : "发送时指定";
+    this.pushSystemLog(`[UDP 客户端] 已打开，本地端口: ${socket.address().port}，目标: ${targetText}`);
     return this.getState();
   }
 
@@ -1070,15 +1106,32 @@ class MqttService {
       throw new Error("请先打开 UDP 客户端");
     }
 
+    const ipRange = String(payload?.ipRange || "").trim();
     const host = String(payload?.host ?? this.config.udpClientHost ?? "").trim();
     const port = Number(payload?.port ?? this.config.udpClientPort) || 9000;
-    if (!host) {
+    if (!ipRange && !host) {
       throw new Error("请输入 UDP 目标地址");
     }
 
     const messageType = Number(payload?.messageType) || 0;
     const content = String(payload?.message ?? "");
     const buffer = convertToPayload(content, messageType);
+
+    if (ipRange) {
+      // UDP 客户端只需要一个本地 socket，可以对同一端口下的多个 IP 逐个投递。
+      const targets = expandIpRange(ipRange);
+      const result = await sendUdpBatch(this.udpClient, targets, port, buffer);
+      this.pushLog({
+        topic: "UDP 客户端",
+        message: content,
+        isSent: true,
+        messageType,
+        clientId: `${ipRange}:${port}`,
+        clientIp: getLocalIPv4(),
+      });
+      this.pushSystemLog(`[UDP 客户端] IP 段发送完成：成功 ${result.sent}/${result.total}，失败 ${result.failed}`);
+      return result;
+    }
 
     await sendUdpMessage(this.udpClient, buffer, port, host);
     this.pushLog({
@@ -1089,6 +1142,7 @@ class MqttService {
       clientId: `${host}:${port}`,
       clientIp: getLocalIPv4(),
     });
+    return { sent: 1, total: 1, failed: 0 };
   }
 
   async startUdpServer(config) {
@@ -1174,6 +1228,7 @@ class MqttService {
       clientId: `${host}:${port}`,
       clientIp: getLocalIPv4(),
     });
+    return { sent: 1, total: 1, failed: 0 };
   }
 
   async checkPortOpen(ip, port) {
@@ -1319,6 +1374,59 @@ function writeTcpSocket(socket, buffer) {
   });
 }
 
+function writeTcpOneShot(host, port, buffer) {
+  return new Promise((resolve, reject) => {
+    const socket = new net.Socket();
+    let settled = false;
+
+    const finish = (error) => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      socket.removeAllListeners("connect");
+      socket.removeAllListeners("error");
+      socket.removeAllListeners("timeout");
+
+      if (error) {
+        socket.destroy();
+        reject(error);
+        return;
+      }
+
+      socket.end(() => resolve());
+    };
+
+    socket.setNoDelay(true);
+    socket.setTimeout(TCP_BATCH_CONNECT_TIMEOUT);
+    socket.once("connect", () => {
+      socket.write(buffer, (error) => finish(error || null));
+    });
+    socket.once("error", finish);
+    socket.once("timeout", () => finish(new Error("TCP 连接超时")));
+    socket.connect(port, host);
+  });
+}
+
+async function sendTcpBatch(targets, port, buffer) {
+  const failures = [];
+  await runConcurrent(targets, NETWORK_BATCH_SEND_CONCURRENCY, async (host) => {
+    try {
+      await writeTcpOneShot(host, port, buffer);
+    } catch (error) {
+      failures.push({ host, message: error.message });
+    }
+  });
+
+  return {
+    total: targets.length,
+    sent: targets.length - failures.length,
+    failed: failures.length,
+    failures,
+  };
+}
+
 function closeTcpSocket(socket) {
   return new Promise((resolve) => {
     if (socket.destroyed) {
@@ -1369,6 +1477,24 @@ function sendUdpMessage(socket, buffer, port, host) {
   });
 }
 
+async function sendUdpBatch(socket, targets, port, buffer) {
+  const failures = [];
+  await runConcurrent(targets, NETWORK_BATCH_SEND_CONCURRENCY, async (host) => {
+    try {
+      await sendUdpMessage(socket, buffer, port, host);
+    } catch (error) {
+      failures.push({ host, message: error.message });
+    }
+  });
+
+  return {
+    total: targets.length,
+    sent: targets.length - failures.length,
+    failed: failures.length,
+    failures,
+  };
+}
+
 function closeUdpSocket(socket) {
   return new Promise((resolve) => {
     try {
@@ -1396,6 +1522,10 @@ function normalizeLanScanDevices(devices) {
       discoveredAt: String(item.discoveredAt || ""),
     }))
     .filter((item) => item.ip));
+}
+
+function normalizeNetworkTargetMode(value) {
+  return value === "range" ? "range" : "single";
 }
 
 function expandIpRange(input) {

@@ -1630,22 +1630,27 @@ class MqttService {
 
   async checkPortOpen(ip, port) {
     return new Promise((resolve) => {
-      const timeout = 1000;
+      const timeout = 300; // 减少超时时间，加快扫描速度
       const socket = new net.Socket();
       socket.setTimeout(timeout);
 
-      socket.on('connect', () => {
+      const cleanup = () => {
+        socket.removeAllListeners();
         socket.destroy();
+      };
+
+      socket.on('connect', () => {
+        cleanup();
         resolve(true);
       });
 
       socket.on('timeout', () => {
-        socket.destroy();
+        cleanup();
         resolve(false);
       });
 
       socket.on('error', () => {
-        socket.destroy();
+        cleanup();
         resolve(false);
       });
 

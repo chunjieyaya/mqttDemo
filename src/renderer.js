@@ -3997,8 +3997,8 @@ async function handleLanSingleIpPortScan(ip) {
 
     const openPorts = [];
 
-    // 并发扫描，每次并发 50 个端口
-    const concurrency = 50;
+    // 并发扫描，每次并发 200 个端口（提高扫描速度）
+    const concurrency = 200;
     for (let port = startPort; port <= endPort; port += concurrency) {
       const batch = [];
       for (let i = 0; i < concurrency && port + i <= endPort; i++) {

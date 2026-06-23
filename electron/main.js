@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, Tray } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const fsPromises = require("fs/promises");
@@ -10,6 +10,7 @@ const dns = require("dns").promises;
 const { execFile } = require("child_process");
 const { Aedes } = require("aedes");
 const mqtt = require("mqtt");
+const WebSocket = require("ws");
 
 const DEFAULT_CONFIG = {
   server: "localhost",
@@ -32,6 +33,8 @@ const DEFAULT_CONFIG = {
   udpClientLocalPort: 0,
   udpServerListenPort: 9000,
   httpServerListenPort: 8080,
+  websocketUrl: "ws://localhost:8080",
+  websocketMessageType: 1,
   networkSendType: 1,
   subscriptions: [],
 };
@@ -65,6 +68,8 @@ class MqttService {
     this.isUdpServerRunning = false;
     this.httpServer = null;
     this.isHttpServerRunning = false;
+    this.webSocketClient = null;
+    this.webSocketConnected = false;
     this.config = { ...DEFAULT_CONFIG };
     this.publishHistory = [];
     this.favorites = [];
@@ -202,6 +207,8 @@ class MqttService {
       udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
       httpServerListenPort: Number(partialConfig.httpServerListenPort ?? this.config.httpServerListenPort) || 8080,
+      websocketUrl: String(partialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
+      websocketMessageType: Number(partialConfig.websocketMessageType ?? this.config.websocketMessageType) || 1,
       networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
       clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
       subscriptions: Array.isArray(partialConfig.subscriptions)
@@ -253,6 +260,7 @@ class MqttService {
       udpClientReady: this.udpClientReady,
       isUdpServerRunning: this.isUdpServerRunning,
       isHttpServerRunning: this.isHttpServerRunning,
+      webSocketConnected: this.webSocketConnected,
       publishHistory: [...this.publishHistory],
       favorites: [...this.favorites],
       lanScan: {
@@ -1327,6 +1335,156 @@ class MqttService {
     return this.getState();
   }
 
+  pushWebSocketLog(message) {
+    this.pushLog({
+      topic: "WebSocket 系统",
+      message,
+      isSent: false,
+      clientId: "系统",
+      clientIp: "本机",
+    });
+  }
+
+  async connectWebSocket(payload) {
+    if (this.webSocketClient || this.webSocketConnected) {
+      await this.disconnectWebSocket();
+    }
+
+    const url = String(payload?.url ?? this.config.websocketUrl ?? "").trim();
+    validateWebSocketUrl(url);
+    const messageType = Number(payload?.messageType ?? this.config.websocketMessageType) || 1;
+
+    await this.updateConfig({
+      websocketUrl: url,
+      websocketMessageType: messageType,
+    });
+
+    const socket = new WebSocket(url, {
+      handshakeTimeout: 5000,
+    });
+    this.webSocketClient = socket;
+    this.webSocketConnected = false;
+    this.emitState();
+    this.pushWebSocketLog(`正在连接 ${url}...`);
+
+    await new Promise((resolve, reject) => {
+      let connecting = true;
+
+      const cleanup = () => {
+        socket.removeListener("open", handleOpen);
+        socket.removeListener("error", handleConnectError);
+      };
+
+      const handleOpen = () => {
+        connecting = false;
+        cleanup();
+        this.webSocketConnected = true;
+        this.emitState();
+        this.pushWebSocketLog(`已连接 ${url}`);
+        resolve();
+      };
+
+      const handleConnectError = (error) => {
+        if (!connecting) {
+          this.pushWebSocketLog(`运行异常: ${error.message}`);
+          return;
+        }
+
+        connecting = false;
+        cleanup();
+        this.webSocketClient = null;
+        this.webSocketConnected = false;
+        this.emitState();
+        try {
+          socket.terminate();
+        } catch {
+          // WebSocket 握手失败时 socket 可能已经关闭，这里只兜底清理状态。
+        }
+        reject(error);
+      };
+
+      socket.once("open", handleOpen);
+      socket.once("error", handleConnectError);
+    });
+
+    socket.on("message", (data) => {
+      this.pushLog({
+        topic: "WebSocket",
+        message: formatReceivedPayload(normalizeWebSocketData(data)),
+        isSent: false,
+        messageType: 0,
+        clientId: url,
+        clientIp: getWebSocketHost(url),
+      });
+    });
+
+    socket.on("error", (error) => {
+      this.pushWebSocketLog(`运行异常: ${error.message}`);
+    });
+
+    socket.on("close", (code, reason) => {
+      const wasConnected = this.webSocketConnected;
+      if (this.webSocketClient === socket) {
+        this.webSocketClient = null;
+      }
+      this.webSocketConnected = false;
+      this.emitState();
+
+      if (wasConnected) {
+        const reasonText = reason?.length ? `，原因：${reason.toString("utf8")}` : "";
+        this.pushWebSocketLog(`已断开，代码：${code}${reasonText}`);
+      }
+    });
+
+    return this.getState();
+  }
+
+  async disconnectWebSocket() {
+    const socket = this.webSocketClient;
+    this.webSocketClient = null;
+    this.webSocketConnected = false;
+    this.emitState();
+
+    if (!socket) {
+      return this.getState();
+    }
+
+    await closeWebSocket(socket);
+    this.pushWebSocketLog("已主动断开");
+    return this.getState();
+  }
+
+  async sendWebSocket(payload) {
+    if (!this.webSocketClient || !this.webSocketConnected || this.webSocketClient.readyState !== WebSocket.OPEN) {
+      throw new Error("请先连接 WebSocket 服务");
+    }
+
+    const messageType = Number(payload?.messageType ?? this.config.websocketMessageType) || 0;
+    const content = String(payload?.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+
+    await new Promise((resolve, reject) => {
+      this.webSocketClient.send(buffer, (error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+
+    const url = this.config.websocketUrl || "";
+    this.pushLog({
+      topic: "WebSocket",
+      message: content,
+      isSent: true,
+      messageType,
+      clientId: url,
+      clientIp: getWebSocketHost(url),
+    });
+    return { sent: 1, total: 1, failed: 0 };
+  }
+
   async checkPortOpen(ip, port) {
     return new Promise((resolve) => {
       const timeout = 1000;
@@ -1444,6 +1602,77 @@ function convertToPayload(content, messageType) {
   }
 
   return Buffer.from(content, "utf8");
+}
+
+function validateWebSocketUrl(url) {
+  if (!url) {
+    throw new Error("请输入 WebSocket 地址");
+  }
+
+  let parsed = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("WebSocket 地址格式错误，例如：ws://localhost:8080");
+  }
+
+  if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
+    throw new Error("WebSocket 地址必须以 ws:// 或 wss:// 开头");
+  }
+}
+
+function getWebSocketHost(url) {
+  try {
+    return new URL(url).host || "未知";
+  } catch {
+    return "未知";
+  }
+}
+
+function normalizeWebSocketData(data) {
+  if (Buffer.isBuffer(data)) {
+    return data;
+  }
+
+  if (Array.isArray(data)) {
+    return Buffer.concat(data.map((item) => Buffer.isBuffer(item) ? item : Buffer.from(item)));
+  }
+
+  if (data instanceof ArrayBuffer) {
+    return Buffer.from(data);
+  }
+
+  return Buffer.from(String(data ?? ""), "utf8");
+}
+
+function closeWebSocket(socket) {
+  return new Promise((resolve) => {
+    if (socket.readyState === WebSocket.CLOSED) {
+      resolve();
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        socket.terminate();
+      } catch {
+        // terminate 只是兜底关闭，异常不影响应用状态回收。
+      }
+      resolve();
+    }, 800);
+
+    socket.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+
+    try {
+      socket.close(1000, "client disconnect");
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
 }
 
 function formatReceivedPayload(buffer) {
@@ -1953,6 +2182,50 @@ function getAppIconPath() {
 }
 
 const mqttService = new MqttService();
+let appTray = null;
+
+function createTray() {
+  const iconPath = getAppIconPath();
+  appTray = new Tray(iconPath);
+
+  const trayMenu = Menu.buildFromTemplate([
+    {
+      label: "设置主题色",
+      click: () => {
+        if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
+          mqttService.mainWindow.show();
+          mqttService.mainWindow.webContents.send("tray:theme-color");
+        }
+      },
+    },
+    {
+      label: "关于",
+      click: () => {
+        if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
+          mqttService.mainWindow.show();
+          mqttService.mainWindow.webContents.send("tray:about");
+        }
+      },
+    },
+    { type: "separator" },
+    {
+      label: "退出",
+      click: () => {
+        app.quit();
+      },
+    },
+  ]);
+
+  appTray.setToolTip("TestMqtt");
+  appTray.setContextMenu(trayMenu);
+
+  appTray.on("click", () => {
+    if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
+      mqttService.mainWindow.show();
+      mqttService.mainWindow.focus();
+    }
+  });
+}
 
 function getLoadingHtml() {
   return `
@@ -2151,6 +2424,7 @@ function createMainWindow() {
       await mqttService.stopUdpServer();
       await mqttService.closeUdpClient();
       await mqttService.stopHttpServer();
+      await mqttService.disconnectWebSocket();
     } catch (error) {
       console.error("Failed to stop network services before window close:", error);
     } finally {
@@ -2264,6 +2538,18 @@ function registerIpcHandlers() {
     return mqttService.stopHttpServer();
   });
 
+  ipcMain.handle("websocket:connect", async (_event, payload) => {
+    return mqttService.connectWebSocket(payload);
+  });
+
+  ipcMain.handle("websocket:disconnect", async () => {
+    return mqttService.disconnectWebSocket();
+  });
+
+  ipcMain.handle("websocket:send", async (_event, payload) => {
+    return mqttService.sendWebSocket(payload);
+  });
+
   ipcMain.handle("favorites:save", async (_event, favorites) => {
     mqttService.favorites = favorites;
     await mqttService.saveFavorites();
@@ -2286,6 +2572,7 @@ app.whenReady().then(async () => {
   await mqttService.loadFavorites();
   registerIpcHandlers();
   createMainWindow();
+  createTray();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -2297,5 +2584,12 @@ app.whenReady().then(async () => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
+  }
+});
+
+app.on("before-quit", () => {
+  if (appTray) {
+    appTray.destroy();
+    appTray = null;
   }
 });

@@ -35,6 +35,10 @@
           <span class="tool-nav-icon">NU</span>
           <span>TCP/UDP</span>
         </button>
+        <button type="button" class="tool-nav-item" data-tool="websocket">
+          <span class="tool-nav-icon">WS</span>
+          <span>WebSocket</span>
+        </button>
         <button type="button" class="tool-nav-item" data-tool="http">
           <span class="tool-nav-icon">HT</span>
           <span>HTTP服务</span>
@@ -579,6 +583,98 @@
                   <input id="network-favorites-search-input" type="search" placeholder="支持按备注、通道、端点或内容模糊搜索" />
                 </label>
                 <div id="network-favorites-list" class="publish-favorites-list network-favorites-list"></div>
+              </div>
+            </section>
+          </main>
+        </div>
+      </div>
+
+      <div class="tool-view" data-tool-view="websocket">
+        <div class="websocket-shell">
+          <aside class="websocket-sidebar">
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>WebSocket 连接</h2>
+                <span id="websocket-badge" class="status-badge disconnected">未连接</span>
+              </div>
+
+              <label class="field">
+                <span>服务地址</span>
+                <input id="websocket-url-input" type="text" placeholder="ws://localhost:8080" />
+              </label>
+
+              <div class="grid-two">
+                <label class="field">
+                  <span>消息类型</span>
+                  <select id="websocket-message-type-select">
+                    <option value="0">UTF-8 文本</option>
+                    <option value="1" selected>JSON 文本</option>
+                    <option value="2">原始字符串</option>
+                    <option value="3">Base64</option>
+                    <option value="4">十六进制</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>本机 IP</span>
+                  <input id="websocket-local-ip-input" type="text" readonly />
+                </label>
+              </div>
+
+              <div class="action-row">
+                <button id="websocket-connect-button" class="primary-button" type="button">连接</button>
+                <button id="websocket-format-button" class="secondary-button" type="button">格式化地址</button>
+              </div>
+              <p id="websocket-status-text" class="muted-text"></p>
+            </section>
+
+          </aside>
+
+          <main class="websocket-content">
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>消息发送</h2>
+                <span class="muted-text">支持 Base64 / 十六进制二进制载荷</span>
+              </div>
+
+              <label class="field">
+                <span>发送内容</span>
+                <textarea id="websocket-message-input" rows="7" placeholder="输入要发送的 WebSocket 内容"></textarea>
+              </label>
+
+              <div class="action-row">
+                <div class="publish-action-buttons">
+                  <button id="websocket-send-button" class="primary-button" type="button">发送</button>
+                  <button id="websocket-add-favorite-button" class="secondary-button" type="button">收藏当前内容</button>
+                </div>
+                <p class="muted-text">收藏会保存地址、内容、类型和备注，和其他网络工具共用同一份收藏文件。</p>
+              </div>
+            </section>
+
+            <section class="panel log-panel">
+              <div class="panel-title-row">
+                <h2>WebSocket 日志</h2>
+                <div class="log-controls">
+                  <button id="websocket-clear-logs-button" class="ghost-button" type="button">清空日志</button>
+                  <span id="websocket-log-count" class="panel-metric">0</span>
+                </div>
+              </div>
+
+              <div class="publish-tabs" id="websocket-tabs">
+                <button type="button" class="publish-tab active" data-websocket-tab="history">历史日志</button>
+                <button type="button" class="publish-tab" data-websocket-tab="favorites">收藏</button>
+              </div>
+
+              <div id="websocket-history-panel" class="publish-tab-panel active">
+                <div id="websocket-log-list" class="log-list websocket-log-list"></div>
+              </div>
+
+              <div id="websocket-favorites-panel" class="publish-tab-panel">
+                <label class="field publish-favorites-search">
+                  <span>搜索收藏</span>
+                  <input id="websocket-favorites-search-input" type="search" placeholder="支持按备注、地址、消息或状态搜索" />
+                </label>
+                <div id="websocket-favorites-list-panel" class="publish-favorites-list websocket-favorites-list"></div>
               </div>
             </section>
           </main>

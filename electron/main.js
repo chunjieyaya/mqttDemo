@@ -1362,6 +1362,16 @@ class MqttService {
     });
   }
 
+  pushWebSocketServerLog(message) {
+    this.pushLog({
+      topic: "WebSocket 服务端系统",
+      message,
+      isSent: false,
+      clientId: "系统",
+      clientIp: "本机",
+    });
+  }
+
   async connectWebSocket(payload) {
     if (this.webSocketClient || this.webSocketConnected) {
       await this.disconnectWebSocket();
@@ -1500,6 +1510,153 @@ class MqttService {
       clientIp: getWebSocketHost(url),
     });
     return { sent: 1, total: 1, failed: 0 };
+  }
+
+  async startWebSocketServer(payload) {
+    const listenPort = Number(payload?.port ?? this.config.websocketServerListenPort) || 8081;
+    if (listenPort < 1 || listenPort > 65535) {
+      throw new Error("端口范围必须是 1-65535");
+    }
+
+    if (this.isWebSocketServerRunning) {
+      if (Number(this.config.websocketServerListenPort) === listenPort) {
+        return this.getState();
+      }
+      await this.stopWebSocketServer();
+    }
+
+    await this.updateConfig({ websocketServerListenPort: listenPort });
+
+    const server = new WebSocket.Server({
+      host: "0.0.0.0",
+      port: listenPort,
+    });
+
+    this.webSocketServer = server;
+    this.webSocketServerClients.clear();
+    this.isWebSocketServerRunning = false;
+
+    server.on("connection", (socket, request) => {
+      const id = createWebSocketServerClientId(request);
+      const remoteAddress = normalizeIpAddress(request.socket.remoteAddress || "");
+      const remotePort = request.socket.remotePort || "";
+      const pathText = request.url || "/";
+
+      this.webSocketServerClients.set(id, {
+        id,
+        remoteAddress,
+        remotePort,
+        path: pathText,
+        connectedAt: new Date().toISOString(),
+        connectedAtMs: Date.now(),
+      });
+      this.emitState();
+      this.pushWebSocketServerLog(`客户端已连接: ${id}`);
+
+      socket.on("message", (data) => {
+        this.pushLog({
+          topic: "WebSocket 服务端",
+          message: formatReceivedPayload(normalizeWebSocketData(data)),
+          isSent: false,
+          messageType: 0,
+          clientId: id,
+          clientIp: remoteAddress,
+        });
+      });
+
+      socket.on("error", (error) => {
+        this.pushWebSocketServerLog(`客户端异常 ${id}: ${error.message}`);
+      });
+
+      socket.on("close", (code, reason) => {
+        this.webSocketServerClients.delete(id);
+        this.emitState();
+        const reasonText = reason?.length ? `，原因：${reason.toString("utf8")}` : "";
+        this.pushWebSocketServerLog(`客户端已断开: ${id}，代码：${code}${reasonText}`);
+      });
+    });
+
+    await new Promise((resolve, reject) => {
+      const handleError = (error) => {
+        server.removeListener("listening", handleListening);
+        reject(error);
+      };
+
+      const handleListening = () => {
+        server.removeListener("error", handleError);
+        resolve();
+      };
+
+      server.once("error", handleError);
+      server.once("listening", handleListening);
+    });
+
+    server.on("error", (error) => {
+      this.pushWebSocketServerLog(`运行异常: ${error.message}`);
+    });
+
+    server.on("close", () => {
+      this.isWebSocketServerRunning = false;
+      this.webSocketServerClients.clear();
+      this.emitState();
+    });
+
+    this.isWebSocketServerRunning = true;
+    this.emitState();
+    this.pushWebSocketServerLog(`已启动，全网监听: 0.0.0.0:${listenPort}`);
+    return this.getState();
+  }
+
+  async stopWebSocketServer() {
+    const server = this.webSocketServer;
+    this.webSocketServer = null;
+    this.isWebSocketServerRunning = false;
+    this.webSocketServerClients.clear();
+    this.emitState();
+
+    if (!server) {
+      return this.getState();
+    }
+
+    await closeWebSocketServer(server);
+    this.pushWebSocketServerLog("已停止");
+    return this.getState();
+  }
+
+  async sendWebSocketServer(payload) {
+    if (!this.webSocketServer || !this.isWebSocketServerRunning) {
+      throw new Error("请先启动 WebSocket 服务端");
+    }
+
+    const targetClientId = String(payload?.clientId || "").trim();
+    const clients = [...this.webSocketServer.clients]
+      .filter((socket) => socket.readyState === WebSocket.OPEN)
+      .map((socket) => {
+        const id = createWebSocketServerClientIdFromSocket(socket);
+        return { id, socket };
+      });
+    const targets = targetClientId
+      ? clients.filter((item) => item.id === targetClientId)
+      : clients;
+
+    if (!targets.length) {
+      throw new Error(targetClientId ? "未找到指定 WebSocket 客户端" : "暂无 WebSocket 客户端连接");
+    }
+
+    const messageType = Number(payload?.messageType ?? this.config.websocketMessageType) || 0;
+    const content = String(payload?.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+
+    await Promise.all(targets.map(({ socket }) => sendWebSocketRaw(socket, buffer)));
+    this.pushLog({
+      topic: "WebSocket 服务端",
+      message: content,
+      isSent: true,
+      messageType,
+      clientId: targetClientId || `广播 ${targets.length} 个客户端`,
+      clientIp: getLocalIPv4(),
+    });
+    return { sent: targets.length, total: targets.length, failed: 0 };
   }
 
   async checkPortOpen(ip, port) {

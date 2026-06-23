@@ -1285,20 +1285,21 @@ class MqttService {
     const results = [];
 
     await runConcurrent(targets, NETWORK_BATCH_SEND_CONCURRENCY, async (target) => {
-      const isReachable = await pingHostReachable(target);
-      if (isReachable) {
+      const pingResult = await pingHostReachable(target);
+      if (pingResult.reachable) {
         reachable += 1;
       }
 
       const result = {
         ip: target,
-        reachable: isReachable,
+        reachable: pingResult.reachable,
+        latencyMs: pingResult.latencyMs,
       };
       results.push(result);
 
       this.pushLog({
         topic: "TCP/UDP Ping",
-        message: `${target}：${isReachable ? "通" : "不通"}`,
+        message: `${target}：${pingResult.reachable ? `通，延迟 ${formatPingLatency(pingResult.latencyMs)}` : "不通，超时"}`,
         isSent: false,
         clientId: source,
         clientIp: target,
@@ -2328,12 +2329,57 @@ async function pingHostReachable(ip) {
     ? ["-n", "1", "-w", "900", ip]
     : ["-c", "1", "-W", "1", ip];
 
+  const startedAt = Date.now();
   try {
-    await execFileAsync("ping", args, 1600);
-    return true;
+    const { stdout } = await execFileAsync("ping", args, 1600);
+    return {
+      reachable: true,
+      // 某些系统语言下 ping 输出无法稳定解析 time= 字段，解析不到时用进程耗时兜底，保证日志仍有延迟参考。
+      latencyMs: parsePingLatencyMs(stdout) ?? Math.max(1, Date.now() - startedAt),
+    };
   } catch {
-    return false;
+    return {
+      reachable: false,
+      latencyMs: null,
+    };
   }
+}
+
+function parsePingLatencyMs(output) {
+  const text = String(output || "");
+  const patterns = [
+    /(?:time|时间)[=<]\s*([0-9]+(?:[.,][0-9]+)?)\s*ms/i,
+    /平均[^\d]*([0-9]+(?:[.,][0-9]+)?)\s*ms/i,
+    /Average[^\d]*([0-9]+(?:[.,][0-9]+)?)\s*ms/i,
+    /avg[\/=][^\d]*([0-9]+(?:[.,][0-9]+)?)/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (!match) {
+      continue;
+    }
+
+    const value = Number(String(match[1]).replace(",", "."));
+    if (Number.isFinite(value)) {
+      return Math.max(0, Math.round(value * 10) / 10);
+    }
+  }
+
+  return null;
+}
+
+function formatPingLatency(latencyMs) {
+  if (latencyMs === null || latencyMs === undefined) {
+    return "未知";
+  }
+
+  const value = Number(latencyMs);
+  if (!Number.isFinite(value)) {
+    return "未知";
+  }
+
+  return `${value} ms`;
 }
 
 async function getArpMac(ip) {

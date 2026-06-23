@@ -1263,6 +1263,68 @@ class MqttService {
     return { sent: 1, total: 1, failed: 0 };
   }
 
+  async pingNetworkTargets(payload) {
+    const source = String(payload?.source || "TCP 客户端");
+    const ipRange = String(payload?.ipRange || "").trim();
+    const host = String(payload?.host || "").trim();
+    const targets = ipRange ? expandIpRange(ipRange) : [host].filter(Boolean);
+
+    if (!targets.length) {
+      throw new Error("请输入要 Ping 的目标地址或 IP 段");
+    }
+
+    this.pushLog({
+      topic: "TCP/UDP Ping",
+      message: `开始 Ping 检测：${ipRange || host}，共 ${targets.length} 个目标`,
+      isSent: false,
+      clientId: source,
+      clientIp: getLocalIPv4(),
+    });
+
+    let reachable = 0;
+    const results = [];
+
+    await runConcurrent(targets, NETWORK_BATCH_SEND_CONCURRENCY, async (target) => {
+      const isReachable = await pingHostReachable(target);
+      if (isReachable) {
+        reachable += 1;
+      }
+
+      const result = {
+        ip: target,
+        reachable: isReachable,
+      };
+      results.push(result);
+
+      this.pushLog({
+        topic: "TCP/UDP Ping",
+        message: `${target}：${isReachable ? "通" : "不通"}`,
+        isSent: false,
+        clientId: source,
+        clientIp: target,
+      });
+    });
+
+    this.pushLog({
+      topic: "TCP/UDP Ping",
+      message: `Ping 检测完成：通 ${reachable}/${targets.length}，不通 ${targets.length - reachable}`,
+      isSent: false,
+      clientId: source,
+      clientIp: getLocalIPv4(),
+    });
+
+    return {
+      total: targets.length,
+      reachable,
+      unreachable: targets.length - reachable,
+      results: results.sort((left, right) => {
+        const leftIp = ipv4ToNumber(left.ip) ?? 0;
+        const rightIp = ipv4ToNumber(right.ip) ?? 0;
+        return leftIp - rightIp;
+      }),
+    };
+  }
+
   async startHttpServer(config) {
     const listenPort = Number(config?.port ?? this.config.httpServerListenPort) || 8080;
 
@@ -2261,6 +2323,19 @@ async function pingHost(ip) {
   }
 }
 
+async function pingHostReachable(ip) {
+  const args = process.platform === "win32"
+    ? ["-n", "1", "-w", "900", ip]
+    : ["-c", "1", "-W", "1", ip];
+
+  try {
+    await execFileAsync("ping", args, 1600);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function getArpMac(ip) {
   try {
     const { stdout } = await execFileAsync("arp", ["-a", ip], 1200);
@@ -2764,6 +2839,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle("udp:send-server", async (_event, payload) => {
     return mqttService.sendUdpServer(payload);
+  });
+
+  ipcMain.handle("network:ping", async (_event, payload) => {
+    return mqttService.pingNetworkTargets(payload);
   });
 
   ipcMain.handle("http:start-server", async (_event, payload) => {

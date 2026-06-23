@@ -3018,6 +3018,12 @@ button {
   width: 100%;
 }
 
+.network-client-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .websocket-sidebar .primary-button,
 .websocket-sidebar .secondary-button,
 .websocket-sidebar .ghost-button {

@@ -139,6 +139,7 @@ const elements = {
   tcpClientIpRangeInput: document.querySelector("#tcp-client-ip-range-input"),
   tcpClientPortInput: document.querySelector("#tcp-client-port-input"),
   tcpClientToggleButton: document.querySelector("#tcp-client-toggle-button"),
+  tcpClientPingButton: document.querySelector("#tcp-client-ping-button"),
   tcpServerPortInput: document.querySelector("#tcp-server-port-input"),
   tcpServerToggleButton: document.querySelector("#tcp-server-toggle-button"),
   tcpServerStatusText: document.querySelector("#tcp-server-status-text"),
@@ -150,6 +151,7 @@ const elements = {
   udpClientPortInput: document.querySelector("#udp-client-port-input"),
   udpClientLocalPortInput: document.querySelector("#udp-client-local-port-input"),
   udpClientToggleButton: document.querySelector("#udp-client-toggle-button"),
+  udpClientPingButton: document.querySelector("#udp-client-ping-button"),
   udpServerPortInput: document.querySelector("#udp-server-port-input"),
   udpServerToggleButton: document.querySelector("#udp-server-toggle-button"),
   udpServerStatusText: document.querySelector("#udp-server-status-text"),
@@ -360,12 +362,14 @@ function bindEvents() {
   });
 
   elements.tcpClientToggleButton.addEventListener("click", handleTcpClientToggle);
+  elements.tcpClientPingButton.addEventListener("click", handleTcpClientPing);
   elements.tcpClientTargetModeSelect.addEventListener("change", () => {
     renderNetworkClientTargetModes();
     scheduleConfigSync();
   });
   elements.tcpServerToggleButton.addEventListener("click", handleTcpServerToggle);
   elements.udpClientToggleButton.addEventListener("click", handleUdpClientToggle);
+  elements.udpClientPingButton.addEventListener("click", handleUdpClientPing);
   elements.udpClientTargetModeSelect.addEventListener("change", () => {
     renderNetworkClientTargetModes();
     scheduleConfigSync();
@@ -1267,12 +1271,13 @@ function renderNetworkLogs() {
         hour12: false,
       });
       const topicColor = getTopicColor(item.topic);
-      const itemClass = item.isSent ? "log-item sent" : "log-item";
-      const direction = item.isSent ? "发送" : "接收";
+      const isStatusLog = item.topic === "TCP/UDP 系统" || item.topic === "TCP/UDP Ping";
+      const itemClass = isStatusLog ? "log-item system" : item.isSent ? "log-item sent" : "log-item";
+      const direction = isStatusLog ? "状态" : item.isSent ? "发送" : "接收";
       const endpoint = item.clientId || "未知端点";
       const clientIp = item.clientIp || "未知";
-      const typeText = item.topic === "TCP/UDP 系统"
-        ? "状态"
+      const typeText = isStatusLog
+        ? item.topic === "TCP/UDP Ping" ? "Ping" : "状态"
         : item.isSent ? getMessageTypeName(item.messageType) : "接收数据";
       const noteText = String(item.note || "").trim();
       const isEditingNote = state.editingNetworkLogNoteIndex === index;
@@ -1288,8 +1293,8 @@ function renderNetworkLogs() {
       ` : "";
       const actionButtons = `
           <div class="log-action-buttons">
-            <button type="button" class="network-log-note-button publish-favorites-note-button" data-network-log-index="${index}">备注</button>
-            ${item.topic === "TCP/UDP 系统" ? "" : `
+            ${isStatusLog ? "" : `
+              <button type="button" class="network-log-note-button publish-favorites-note-button" data-network-log-index="${index}">备注</button>
               <button type="button" class="network-log-favorite-button publish-history-favorite-button" data-network-log-index="${index}">${isNetworkFavorite(item) ? "★ 已收藏" : "☆ 收藏"}</button>
               <button type="button" class="network-log-edit-button log-edit-button" data-network-log-index="${index}">再次编辑</button>
               <button type="button" class="network-log-resend-button log-resend-button" data-network-log-index="${index}">再次发送</button>
@@ -3179,6 +3184,23 @@ async function handleTcpClientToggle() {
   }
 }
 
+async function handleTcpClientPing() {
+  try {
+    elements.tcpClientPingButton.disabled = true;
+    const isRangeMode = getTcpClientTargetMode() === "range";
+    const result = await window.mqttApi.pingNetworkTargets({
+      source: "TCP 客户端",
+      host: isRangeMode ? "" : elements.tcpClientHostInput.value.trim(),
+      ipRange: isRangeMode ? getRequiredIpRange(elements.tcpClientIpRangeInput) : "",
+    });
+    showToast(`TCP Ping 完成：通 ${result.reachable}/${result.total}`);
+  } catch (error) {
+    showToast(error.message || "TCP Ping 检测失败", true);
+  } finally {
+    elements.tcpClientPingButton.disabled = false;
+  }
+}
+
 async function handleTcpServerToggle() {
   try {
     elements.tcpServerToggleButton.disabled = true;
@@ -3220,6 +3242,23 @@ async function handleUdpClientToggle() {
     showToast(error.message || "UDP 客户端操作失败", true);
   } finally {
     elements.udpClientToggleButton.disabled = false;
+  }
+}
+
+async function handleUdpClientPing() {
+  try {
+    elements.udpClientPingButton.disabled = true;
+    const isRangeMode = getUdpClientTargetMode() === "range";
+    const result = await window.mqttApi.pingNetworkTargets({
+      source: "UDP 客户端",
+      host: isRangeMode ? "" : elements.udpClientHostInput.value.trim(),
+      ipRange: isRangeMode ? getRequiredIpRange(elements.udpClientIpRangeInput) : "",
+    });
+    showToast(`UDP Ping 完成：通 ${result.reachable}/${result.total}`);
+  } catch (error) {
+    showToast(error.message || "UDP Ping 检测失败", true);
+  } finally {
+    elements.udpClientPingButton.disabled = false;
   }
 }
 
@@ -3711,7 +3750,7 @@ function getOptionalPortValue(input) {
 }
 
 function isNetworkLog(item) {
-  return ["TCP 客户端", "TCP 服务端", "UDP 客户端", "UDP 服务端", "TCP/UDP 系统"].includes(String(item?.topic || ""))
+  return ["TCP 客户端", "TCP 服务端", "UDP 客户端", "UDP 服务端", "TCP/UDP 系统", "TCP/UDP Ping"].includes(String(item?.topic || ""))
     || (item?.topic === "系统" && /^\[(TCP|UDP) /.test(String(item?.message || "")));
 }
 

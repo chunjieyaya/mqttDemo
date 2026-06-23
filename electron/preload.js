@@ -34,6 +34,16 @@ contextBridge.exposeInMainWorld("mqttApi", {
   checkPortOpen: (ip, port) => ipcRenderer.invoke("lan-scan:check-port", ip, port),
   saveFavorites: (favorites) => ipcRenderer.invoke("favorites:save", favorites),
   notifyRendererReady: () => ipcRenderer.send("app:renderer-ready"),
+  onTrayThemeColor: (handler) => {
+    const listener = () => handler();
+    ipcRenderer.on("tray:theme-color", listener);
+    return () => ipcRenderer.removeListener("tray:theme-color", listener);
+  },
+  onTrayAbout: (handler) => {
+    const listener = () => handler();
+    ipcRenderer.on("tray:about", listener);
+    return () => ipcRenderer.removeListener("tray:about", listener);
+  },
   onLanScanProgress: (handler) => {
     const listener = (_event, payload) => handler(payload);
     ipcRenderer.on("lan-scan:progress", listener);

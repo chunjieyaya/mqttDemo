@@ -257,11 +257,13 @@ let configSyncTimer = null;
 let isResizingLayout = false;
 
 const LAYOUT_STORAGE_KEY = "mqttDemo.sidebarWidth";
+const THEME_COLOR_STORAGE_KEY = "mqttDemo.themeColor";
 const MIN_SIDEBAR_WIDTH = 280;
 const MAX_SIDEBAR_WIDTH = 620;
 
 function bindEvents() {
   bindLayoutResizeEvents();
+  restoreThemeColor();
   document.addEventListener("keydown", handleGlobalShortcuts);
 
   // 右键菜单支持
@@ -456,6 +458,14 @@ function bindEvents() {
       handleWebSocketSend();
     }
   });
+
+  window.mqttApi?.onTrayThemeColor?.(() => {
+    openThemeColorPicker();
+  });
+  window.mqttApi?.onTrayAbout?.(() => {
+    alert("春杰版本工具调试");
+  });
+
   elements.lanDeviceTableBody.addEventListener("dblclick", async (event) => {
     const row = event.target.closest("[data-lan-device]");
     if (!row) {
@@ -3871,6 +3881,88 @@ function showToast(message, isError = false) {
   toastTimer = setTimeout(() => {
     elements.toast.classList.remove("show");
   }, 2200);
+}
+
+function restoreThemeColor() {
+  const savedColor = localStorage.getItem(THEME_COLOR_STORAGE_KEY);
+  if (savedColor) {
+    applyThemeColor(savedColor);
+  }
+}
+
+function openThemeColorPicker() {
+  const colorInput = document.createElement("input");
+  colorInput.type = "color";
+  colorInput.value = localStorage.getItem(THEME_COLOR_STORAGE_KEY) || getCurrentAccentColor();
+  colorInput.className = "tray-theme-color-input";
+  document.body.appendChild(colorInput);
+
+  const removePicker = () => {
+    colorInput.removeEventListener("input", handleColorInput);
+    colorInput.removeEventListener("change", handleColorChange);
+    colorInput.removeEventListener("blur", removePicker);
+    colorInput.remove();
+  };
+
+  const handleColorInput = () => {
+    applyThemeColor(colorInput.value);
+  };
+
+  const handleColorChange = () => {
+    localStorage.setItem(THEME_COLOR_STORAGE_KEY, colorInput.value);
+    applyThemeColor(colorInput.value);
+    showToast("主题色已更新");
+    removePicker();
+  };
+
+  colorInput.addEventListener("input", handleColorInput);
+  colorInput.addEventListener("change", handleColorChange);
+  colorInput.addEventListener("blur", removePicker);
+  colorInput.click();
+}
+
+function applyThemeColor(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(String(color || ""))) {
+    return;
+  }
+
+  const root = document.documentElement;
+  const strongColor = adjustHexColor(color, -24);
+  root.style.setProperty("--accent", color);
+  root.style.setProperty("--accent-strong", strongColor);
+  root.style.setProperty("--success", strongColor);
+  root.style.setProperty("--rail", adjustHexColor(color, -82));
+  root.style.setProperty("--rail-muted", `${hexToRgb(color, 0.32)}`);
+}
+
+function getCurrentAccentColor() {
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  return /^#[0-9a-f]{6}$/i.test(accent) ? accent : "#0f766e";
+}
+
+function adjustHexColor(hex, delta) {
+  const value = String(hex || "").replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(value)) {
+    return "#0f766e";
+  }
+
+  const parts = [0, 2, 4].map((index) => {
+    const next = Number.parseInt(value.slice(index, index + 2), 16) + delta;
+    return Math.max(0, Math.min(255, next)).toString(16).padStart(2, "0");
+  });
+  return `#${parts.join("")}`;
+}
+
+function hexToRgb(hex, alpha) {
+  const value = String(hex || "").replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(value)) {
+    return `rgba(15, 118, 110, ${alpha})`;
+  }
+
+  const red = Number.parseInt(value.slice(0, 2), 16);
+  const green = Number.parseInt(value.slice(2, 4), 16);
+  const blue = Number.parseInt(value.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
 function escapeHtml(value) {

@@ -2026,6 +2026,16 @@ body.is-resizing-layout {
   transform: translateY(0);
 }
 
+.tray-theme-color-input {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 @keyframes slide-up {
   from {
     opacity: 0;

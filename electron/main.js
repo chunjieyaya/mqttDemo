@@ -1541,6 +1541,7 @@ class MqttService {
       const remoteAddress = normalizeIpAddress(request.socket.remoteAddress || "");
       const remotePort = request.socket.remotePort || "";
       const pathText = request.url || "/";
+      socket.__mqttDemoWebSocketClientId = id;
 
       this.webSocketServerClients.set(id, {
         id,
@@ -1632,9 +1633,10 @@ class MqttService {
     const clients = [...this.webSocketServer.clients]
       .filter((socket) => socket.readyState === WebSocket.OPEN)
       .map((socket) => {
-        const id = createWebSocketServerClientIdFromSocket(socket);
+        const id = socket.__mqttDemoWebSocketClientId || "";
         return { id, socket };
-      });
+      })
+      .filter((item) => item.id);
     const targets = targetClientId
       ? clients.filter((item) => item.id === targetClientId)
       : clients;

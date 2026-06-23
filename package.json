@@ -28,7 +28,7 @@
   },
   "build": {
     "appId": "com.mqtt.demo",
-    "productName": "MQTT调试工具",
+    "productName": "春杰工具箱",
     "copyright": "Copyright © 2026 ${author}",
     "directories": {
       "output": "dist"

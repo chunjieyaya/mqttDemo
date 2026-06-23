@@ -54,6 +54,7 @@ const state = {
     search: "",
     isPortScanning: false,
     scanPort: 0,
+    isScanningPort: null, // 正在扫描端口的IP地址
   },
 };
 
@@ -349,6 +350,7 @@ function bindEvents() {
       handleLanPortScanStart();
     }
   });
+  elements.lanDeviceTableBody.addEventListener("click", handleLanDeviceTableClick);
 
   elements.tcpClientToggleButton.addEventListener("click", handleTcpClientToggle);
   elements.tcpClientPingButton.addEventListener("click", handleTcpClientPing);
@@ -3956,6 +3958,94 @@ function checkPortOpen(ip, port) {
   return window.mqttApi.checkPortOpen(ip, port);
 }
 
+function handleLanDeviceTableClick(event) {
+  const scanButton = event.target.closest(".lan-scan-port-button");
+  if (!scanButton) {
+    return;
+  }
+
+  const ip = scanButton.dataset.lanIp;
+  if (!ip) {
+    return;
+  }
+
+  handleLanSingleIpPortScan(ip);
+}
+
+async function handleLanSingleIpPortScan(ip) {
+  if (state.lanScan.isScanningPort) {
+    showToast("正在扫描其他IP，请稍候", true);
+    return;
+  }
+
+  // 端口范围：21 到 65535
+  const startPort = 21;
+  const endPort = 65535;
+  const total = endPort - startPort + 1;
+
+  try {
+    state.lanScan.isScanningPort = ip;
+    renderLanScan();
+
+    const openPorts = [];
+
+    // 并发扫描，每次并发 50 个端口
+    const concurrency = 50;
+    for (let port = startPort; port <= endPort; port += concurrency) {
+      const batch = [];
+      for (let i = 0; i < concurrency && port + i <= endPort; i++) {
+        batch.push(port + i);
+      }
+
+      const results = await Promise.all(
+        batch.map(async (p) => {
+          const isOpen = await window.mqttApi.checkPortOpen(ip, p);
+          return { port: p, isOpen };
+        })
+      );
+
+      results.forEach(({ port: p, isOpen }) => {
+        if (isOpen) {
+          openPorts.push(p);
+        }
+      });
+
+      // 更新进度显示
+      const scanned = Math.min(port + concurrency - startPort, total);
+      state.lanScan.singlePortScanProgress = {
+        ip,
+        scanned,
+        total,
+        openPorts: [...openPorts],
+      };
+      renderLanScan();
+    }
+
+    // 更新设备信息
+    const deviceIndex = state.lanScan.devices.findIndex(d => d.ip === ip);
+    if (deviceIndex !== -1) {
+      state.lanScan.devices[deviceIndex].openPorts = openPorts;
+      state.lanScan.devices[deviceIndex].portStatus = openPorts.length > 0 ? "open" : "closed";
+      state.lanScan.devices[deviceIndex].scanPort = openPorts.length > 0 ? openPorts.join(",") : 0;
+    }
+
+    state.lanScan.isScanningPort = null;
+    state.lanScan.singlePortScanProgress = null;
+    renderLanScan();
+
+    if (openPorts.length > 0) {
+      showToast(`${ip} 扫描完成，发现 ${openPorts.length} 个开放端口: ${openPorts.join(", ")}`);
+    } else {
+      showToast(`${ip} 扫描完成，未发现开放端口`);
+    }
+  } catch (error) {
+    state.lanScan.isScanningPort = null;
+    state.lanScan.singlePortScanProgress = null;
+    renderLanScan();
+    showToast(error.message || "端口扫描失败", true);
+  }
+}
+
 function renderLanScan() {
   if (!elements.lanDeviceTableBody) {
     return;
@@ -3996,7 +4086,7 @@ function renderLanScan() {
   });
 
   if (!filteredDevices.length) {
-    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="5">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
+    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="6">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
     return;
   }
 
@@ -4006,7 +4096,15 @@ function renderLanScan() {
     let portStatusText = "-";
     let portStatusClass = "";
 
-    if (state.lanScan.isPortScanning) {
+    // 单个IP端口扫描进度显示
+    const isScanningThisIp = state.lanScan.isScanningPort === device.ip;
+    const scanProgress = state.lanScan.singlePortScanProgress;
+
+    if (isScanningThisIp && scanProgress) {
+      const percent = Math.round((scanProgress.scanned / scanProgress.total) * 100);
+      portStatusText = `<span class="lan-port-scanning">扫描中 ${percent}% (${scanProgress.scanned}/${scanProgress.total})</span>`;
+      portStatusClass = "lan-port-scanning";
+    } else if (state.lanScan.isPortScanning) {
       portStatusText = "扫描中...";
       portStatusClass = "lan-port-scanning";
     } else if (portStatus === "open") {
@@ -4026,6 +4124,11 @@ function renderLanScan() {
         <td>${escapeHtml(device.ip)}</td>
         <td>${escapeHtml(device.mac || "未知")}</td>
         <td class="${portStatusClass}">${portStatusText}</td>
+        <td>
+          <button type="button" class="lan-scan-port-button" data-lan-ip="${escapeHtml(device.ip)}" ${isScanningThisIp ? "disabled" : ""}>
+            ${isScanningThisIp ? "扫描中..." : "扫描"}
+          </button>
+        </td>
       </tr>
     `;
   }).join("");

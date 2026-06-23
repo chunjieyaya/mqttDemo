@@ -703,6 +703,39 @@ textarea {
   white-space: nowrap;
 }
 
+.lan-port-scanning {
+  color: var(--blue);
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.1);
+  white-space: nowrap;
+}
+
+.lan-scan-port-button {
+  padding: 4px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.lan-scan-port-button:hover:not(:disabled) {
+  border-color: #99d9cf;
+  background: #f0fdfa;
+  color: #0d9488;
+}
+
+.lan-scan-port-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) 12px minmax(0, 1fr);

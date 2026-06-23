@@ -2946,7 +2946,27 @@ button {
   min-height: calc(100vh - 28px);
 }
 
+.websocket-shell {
+  display: grid;
+  grid-template-columns: 372px minmax(0, 1fr);
+  gap: 14px;
+  height: calc(100vh - 28px);
+  min-height: calc(100vh - 28px);
+}
+
 .network-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.websocket-sidebar {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2966,7 +2986,20 @@ button {
   min-height: 0;
 }
 
+.websocket-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+
 .network-content .log-panel {
+  flex: 1 1 auto;
+  min-height: 320px;
+}
+
+.websocket-content .log-panel {
   flex: 1 1 auto;
   min-height: 320px;
 }
@@ -2985,8 +3018,19 @@ button {
   width: 100%;
 }
 
+.websocket-sidebar .primary-button,
+.websocket-sidebar .secondary-button,
+.websocket-sidebar .ghost-button {
+  width: 100%;
+}
+
 .network-content .log-list {
   max-height: calc(100vh - 548px);
+  min-height: 240px;
+}
+
+.websocket-content .log-list {
+  max-height: calc(100vh - 472px);
   min-height: 240px;
 }
 
@@ -3256,6 +3300,12 @@ button {
     min-height: calc(100vh - 28px);
   }
 
+  .websocket-shell {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: calc(100vh - 28px);
+  }
+
   .http-shell {
     grid-template-columns: 1fr;
     height: auto;
@@ -3263,6 +3313,14 @@ button {
   }
 
   .network-sidebar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .websocket-sidebar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     max-height: none;
@@ -3279,6 +3337,11 @@ button {
   }
 
   .network-content .log-list {
+    max-height: none;
+    min-height: 320px;
+  }
+
+  .websocket-content .log-list {
     max-height: none;
     min-height: 320px;
   }
@@ -3320,7 +3383,7 @@ button {
   }
 
   .tool-nav {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 
   .tool-nav-item {
@@ -3371,6 +3434,10 @@ button {
   }
 
   .network-sidebar {
+    grid-template-columns: 1fr;
+  }
+
+  .websocket-sidebar {
     grid-template-columns: 1fr;
   }
 

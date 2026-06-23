@@ -1108,7 +1108,7 @@ function renderPublishHistory() {
       const topicColor = getTopicColor(item.topic);
       const messageTypeText = getMessageTypeName(item.messageType);
       const isFavorite = state.favorites.some(fav =>
-        fav.source !== "network" &&
+        fav.source !== "network" && fav.source !== "websocket" &&
         fav.topic === item.topic && fav.message === item.message && fav.messageType === item.messageType
       );
 
@@ -1310,6 +1310,183 @@ function renderNetworkTabs() {
   if (state.networkTab === "favorites") {
     renderNetworkFavorites();
   }
+}
+
+function renderWebSocketState() {
+  setStatusBadge(elements.websocketBadge, state.webSocketConnected, state.webSocketConnected ? "已连接" : "未连接");
+  elements.websocketLocalIpInput.value = state.localIp;
+  elements.websocketConnectButton.textContent = state.webSocketConnected ? "断开连接" : "连接";
+  elements.websocketConnectButton.className = state.webSocketConnected ? "ghost-button" : "primary-button";
+  elements.websocketStatusText.textContent = state.webSocketConnected
+    ? `已连接：${elements.websocketUrlInput.value || "ws://localhost:8080"}`
+    : "WebSocket 未连接";
+}
+
+function renderWebSocketLogs() {
+  elements.websocketLogCount.textContent = String(state.websocketLogs.length);
+
+  if (!state.websocketLogs.length) {
+    elements.websocketLogList.innerHTML = '<div class="log-empty">暂无 WebSocket 日志</div>';
+    return;
+  }
+
+  elements.websocketLogList.innerHTML = state.websocketLogs
+    .map((item, index) => {
+      const timeText = new Date(item.time).toLocaleTimeString("zh-CN", {
+        hour12: false,
+      });
+      const topicColor = getTopicColor(item.topic);
+      const isSystem = item.topic === "WebSocket 系统";
+      const itemClass = isSystem ? "log-item system" : item.isSent ? "log-item sent" : "log-item";
+      const direction = isSystem ? "状态" : item.isSent ? "发送" : "接收";
+      const endpoint = item.clientId || "未知地址";
+      const clientIp = item.clientIp || "未知";
+      const typeText = isSystem ? "状态" : item.isSent ? getMessageTypeName(item.messageType) : "接收数据";
+      const noteText = String(item.note || "").trim();
+      const isEditingNote = state.editingWebSocketLogNoteIndex === index;
+      const noteEditor = isEditingNote ? `
+            <div class="publish-favorites-note-editor network-log-note-editor">
+              <textarea class="publish-favorites-note-input" data-websocket-log-index="${index}" rows="2" placeholder="输入备注，留空表示清除">${escapeHtml(item.note || "")}</textarea>
+              <div class="publish-favorites-note-editor-actions">
+                <button type="button" class="websocket-log-note-save-button publish-favorites-note-save-button" data-websocket-log-index="${index}">保存</button>
+                <button type="button" class="websocket-log-note-clear-button publish-favorites-note-clear-button" data-websocket-log-index="${index}">清空</button>
+                <button type="button" class="websocket-log-note-cancel-button publish-favorites-note-cancel-button">取消</button>
+              </div>
+            </div>
+      ` : "";
+      const actionButtons = `
+          <div class="log-action-buttons">
+            ${isSystem ? "" : `
+              <button type="button" class="websocket-log-note-button publish-favorites-note-button" data-websocket-log-index="${index}">备注</button>
+              <button type="button" class="websocket-log-favorite-button publish-history-favorite-button" data-websocket-log-index="${index}">${isWebSocketFavorite(item) ? "★ 已收藏" : "☆ 收藏"}</button>
+              <button type="button" class="websocket-log-edit-button log-edit-button" data-websocket-log-index="${index}">再次编辑</button>
+              <button type="button" class="websocket-log-resend-button log-resend-button" data-websocket-log-index="${index}">再次发送</button>
+            `}
+          </div>
+        `;
+
+      return `
+        <article class="${itemClass}" style="--topic-color:${topicColor}">
+          <div class="log-meta">
+            <span>[${timeText}] [${direction}] [${escapeHtml(item.topic)}] [地址: ${escapeHtml(endpoint)}] [目标: ${escapeHtml(clientIp)}]</span>
+            <span>${escapeHtml(typeText)}</span>
+          </div>
+          <div class="log-body">
+            ${noteText ? `<div class="network-log-note-text">备注：${escapeHtml(noteText)}</div>` : ""}
+            ${noteEditor}
+            <pre class="log-message">${escapeHtml(item.message ?? "")}</pre>
+            ${actionButtons}
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  elements.websocketLogList.scrollTop = 0;
+}
+
+function renderWebSocketTabs() {
+  elements.websocketTabs.querySelectorAll("[data-websocket-tab]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.websocketTab === state.websocketTab);
+  });
+
+  elements.websocketHistoryPanel.classList.toggle("active", state.websocketTab === "history");
+  elements.websocketFavoritesPanel.classList.toggle("active", state.websocketTab === "favorites");
+
+  if (state.websocketTab === "favorites") {
+    renderWebSocketFavorites();
+  }
+}
+
+function renderWebSocketFavorites() {
+  const hasFavorites = state.favorites.some(isWebSocketFavoriteItem);
+  if (!hasFavorites) {
+    state.editingWebSocketFavoriteNoteIndex = null;
+    elements.websocketFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无 WebSocket 收藏<br><span class="muted-text">在 WebSocket 日志中点击“收藏”，或使用“收藏当前内容”。</span></div>';
+    return;
+  }
+
+  const filteredFavorites = getFilteredWebSocketFavorites();
+  if (!filteredFavorites.length) {
+    state.editingWebSocketFavoriteNoteIndex = null;
+    elements.websocketFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无匹配收藏</div>';
+    return;
+  }
+
+  elements.websocketFavoritesList.innerHTML = filteredFavorites
+    .map(({ favorite, originalIndex }) => {
+      const timeText = new Date(favorite.time || favorite.createdAt || Date.now()).toLocaleString("zh-CN", {
+        hour12: false,
+      });
+      const topicColor = getTopicColor(favorite.topic || "WebSocket");
+      const noteText = String(favorite.note || "").trim();
+      const endpoint = favorite.clientId || favorite.url || "未记录地址";
+      const titleText = noteText
+        ? `${escapeHtml(noteText)} · ${escapeHtml(endpoint)}`
+        : `${escapeHtml(endpoint)}`;
+      const isEditingNote = state.editingWebSocketFavoriteNoteIndex === originalIndex;
+      const noteEditor = isEditingNote ? `
+            <div class="publish-favorites-note-editor">
+              <textarea class="publish-favorites-note-input" data-websocket-favorite-index="${originalIndex}" rows="2" placeholder="输入备注，留空表示清除">${escapeHtml(favorite.note || "")}</textarea>
+              <div class="publish-favorites-note-editor-actions">
+                <button type="button" class="websocket-favorites-note-save-button publish-favorites-note-save-button" data-websocket-favorite-index="${originalIndex}">保存</button>
+                <button type="button" class="websocket-favorites-note-clear-button publish-favorites-note-clear-button" data-websocket-favorite-index="${originalIndex}">清空</button>
+                <button type="button" class="websocket-favorites-note-cancel-button publish-favorites-note-cancel-button">取消</button>
+              </div>
+            </div>
+      ` : "";
+
+      return `
+        <article class="publish-favorites-item" style="--topic-color:${topicColor}" data-websocket-favorite-index="${originalIndex}">
+          <div class="publish-favorites-drag-handle" aria-hidden="true">WS</div>
+          <div class="publish-favorites-content">
+            <div class="publish-favorites-header">
+              <div class="publish-favorites-meta">
+                <span title="${escapeHtml([noteText, endpoint].filter(Boolean).join(" · "))}" class="publish-favorites-topic">${titleText}</span>
+                <span class="publish-favorites-type">${escapeHtml(getWebSocketDirectionText(favorite))} · ${escapeHtml(getMessageTypeName(favorite.messageType))} · ${escapeHtml(timeText)}</span>
+              </div>
+              <div class="publish-favorites-actions">
+                <button type="button" class="websocket-favorites-note-button publish-favorites-note-button" data-websocket-favorite-index="${originalIndex}" title="编辑备注">备注</button>
+                <button type="button" class="websocket-favorites-edit-button publish-favorites-edit-button" data-websocket-favorite-index="${originalIndex}">再次编辑</button>
+                <button type="button" class="websocket-favorites-resend-button publish-favorites-resend-button" data-websocket-favorite-index="${originalIndex}">再次发送</button>
+                <button type="button" class="websocket-favorites-delete-button publish-favorites-delete-button" data-websocket-favorite-index="${originalIndex}">删除</button>
+              </div>
+            </div>
+            ${noteEditor}
+            <pre class="publish-favorites-message">${escapeHtml(favorite.message ?? "")}</pre>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function getFilteredWebSocketFavorites() {
+  const keyword = state.websocketFavoritesSearch.toLowerCase();
+
+  return state.favorites
+    .map((favorite, originalIndex) => ({ favorite, originalIndex }))
+    .filter(({ favorite }) => isWebSocketFavoriteItem(favorite))
+    .filter(({ favorite }) => {
+      if (!keyword) {
+        return true;
+      }
+
+      const searchableText = [
+        favorite.note,
+        favorite.topic,
+        favorite.clientId,
+        favorite.clientIp,
+        favorite.message,
+        getMessageTypeName(favorite.messageType),
+        getWebSocketDirectionText(favorite),
+        formatDateTime(favorite.time || favorite.createdAt),
+      ]
+        .map((value) => String(value ?? "").toLowerCase())
+        .join("\n");
+
+      return searchableText.includes(keyword);
+    });
 }
 
 function renderHttpState() {
@@ -1743,6 +1920,130 @@ async function handleNetworkFavoritesKeydown(event) {
   }
 }
 
+async function handleWebSocketLogListClick(event) {
+  const saveNoteButton = event.target.closest(".websocket-log-note-save-button");
+  if (saveNoteButton) {
+    await saveWebSocketLogNoteByIndex(Number(saveNoteButton.dataset.websocketLogIndex));
+    return;
+  }
+
+  const clearNoteButton = event.target.closest(".websocket-log-note-clear-button");
+  if (clearNoteButton) {
+    await saveWebSocketLogNoteByIndex(Number(clearNoteButton.dataset.websocketLogIndex), "");
+    return;
+  }
+
+  const cancelNoteButton = event.target.closest(".websocket-log-note-cancel-button");
+  if (cancelNoteButton) {
+    cancelWebSocketLogNoteEdit();
+    return;
+  }
+
+  const noteButton = event.target.closest(".websocket-log-note-button");
+  if (noteButton) {
+    editWebSocketLogNoteByIndex(Number(noteButton.dataset.websocketLogIndex));
+    return;
+  }
+
+  const favoriteButton = event.target.closest(".websocket-log-favorite-button");
+  if (favoriteButton) {
+    toggleWebSocketFavoriteByIndex(Number(favoriteButton.dataset.websocketLogIndex));
+    return;
+  }
+
+  const editButton = event.target.closest(".websocket-log-edit-button");
+  if (editButton) {
+    editWebSocketLogItemByIndex(Number(editButton.dataset.websocketLogIndex));
+    return;
+  }
+
+  const resendButton = event.target.closest(".websocket-log-resend-button");
+  if (!resendButton) {
+    return;
+  }
+
+  await resendWebSocketLogItemByIndex(Number(resendButton.dataset.websocketLogIndex), resendButton);
+}
+
+async function handleWebSocketLogListKeydown(event) {
+  const noteInput = event.target.closest(".publish-favorites-note-input[data-websocket-log-index]");
+  if (!noteInput) {
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelWebSocketLogNoteEdit();
+    return;
+  }
+
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    await saveWebSocketLogNoteByIndex(Number(noteInput.dataset.websocketLogIndex));
+  }
+}
+
+async function handleWebSocketFavoritesClick(event) {
+  const saveNoteButton = event.target.closest(".websocket-favorites-note-save-button");
+  if (saveNoteButton) {
+    await saveWebSocketFavoriteNoteByIndex(Number(saveNoteButton.dataset.websocketFavoriteIndex));
+    return;
+  }
+
+  const clearNoteButton = event.target.closest(".websocket-favorites-note-clear-button");
+  if (clearNoteButton) {
+    await saveWebSocketFavoriteNoteByIndex(Number(clearNoteButton.dataset.websocketFavoriteIndex), "");
+    return;
+  }
+
+  const cancelNoteButton = event.target.closest(".websocket-favorites-note-cancel-button");
+  if (cancelNoteButton) {
+    cancelWebSocketFavoriteNoteEdit();
+    return;
+  }
+
+  const noteButton = event.target.closest(".websocket-favorites-note-button");
+  if (noteButton) {
+    editWebSocketFavoriteNoteByIndex(Number(noteButton.dataset.websocketFavoriteIndex));
+    return;
+  }
+
+  const editButton = event.target.closest(".websocket-favorites-edit-button");
+  if (editButton) {
+    editWebSocketFavoriteByIndex(Number(editButton.dataset.websocketFavoriteIndex));
+    return;
+  }
+
+  const resendButton = event.target.closest(".websocket-favorites-resend-button");
+  if (resendButton) {
+    await resendWebSocketFavoriteByIndex(Number(resendButton.dataset.websocketFavoriteIndex), resendButton);
+    return;
+  }
+
+  const deleteButton = event.target.closest(".websocket-favorites-delete-button");
+  if (deleteButton) {
+    deleteWebSocketFavoriteByIndex(Number(deleteButton.dataset.websocketFavoriteIndex));
+  }
+}
+
+async function handleWebSocketFavoritesKeydown(event) {
+  const noteInput = event.target.closest(".publish-favorites-note-input[data-websocket-favorite-index]");
+  if (!noteInput) {
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelWebSocketFavoriteNoteEdit();
+    return;
+  }
+
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    await saveWebSocketFavoriteNoteByIndex(Number(noteInput.dataset.websocketFavoriteIndex));
+  }
+}
+
 function toggleLogFormat(logIndex) {
   const logItem = state.logs[logIndex];
   if (!logItem) {
@@ -1795,7 +2096,7 @@ function toggleFavoriteByIndex(historyIndex) {
   }
 
   const existingIndex = state.favorites.findIndex(fav =>
-    fav.source !== "network" &&
+    fav.source !== "network" && fav.source !== "websocket" &&
     fav.topic === historyItem.topic && fav.message === historyItem.message && fav.messageType === historyItem.messageType
   );
 
@@ -1891,7 +2192,7 @@ async function handlePublishFavoritesKeydown(event) {
 function renderPublishFavorites() {
   const filteredFavorites = getFilteredPublishFavorites();
 
-  if (!state.favorites.some((favorite) => favorite.source !== "network")) {
+  if (!state.favorites.some((favorite) => favorite.source !== "network" && favorite.source !== "websocket")) {
     state.editingFavoriteNoteIndex = null;
     elements.publishFavoritesList.innerHTML = '<div class="log-empty publish-favorites-empty">暂无收藏消息<br><span class="muted-text">在历史发布中点击"收藏"按钮添加收藏</span></div>';
     return;
@@ -1960,7 +2261,7 @@ function getFilteredPublishFavorites() {
 
   return state.favorites
     .map((favorite, originalIndex) => ({ favorite, originalIndex }))
-    .filter(({ favorite }) => favorite.source !== "network")
+    .filter(({ favorite }) => favorite.source !== "network" && favorite.source !== "websocket")
     .filter(({ favorite }) => {
       if (!keyword) {
         return true;
@@ -2385,6 +2686,282 @@ function syncNetworkLogNoteFromFavorite(favoriteItem) {
   });
 }
 
+function addCurrentWebSocketFavorite() {
+  const message = elements.websocketMessageInput.value;
+  if (!message.trim()) {
+    showToast("请输入要收藏的 WebSocket 内容", true);
+    return;
+  }
+
+  const item = {
+    time: new Date().toISOString(),
+    topic: "WebSocket",
+    message,
+    messageType: Number(elements.websocketMessageTypeSelect.value) || 0,
+    isSent: true,
+    clientId: elements.websocketUrlInput.value.trim(),
+    clientIp: getWebSocketDisplayHost(elements.websocketUrlInput.value.trim()),
+  };
+
+  const existingIndex = state.favorites.findIndex((favorite) => isSameWebSocketFavorite(favorite, item));
+  if (existingIndex >= 0) {
+    state.websocketTab = "favorites";
+    state.editingWebSocketFavoriteNoteIndex = existingIndex;
+    renderWebSocketTabs();
+    focusWebSocketFavoriteNoteInput(existingIndex);
+    showToast("该内容已收藏，可直接编辑备注");
+    return;
+  }
+
+  state.favorites.push(createWebSocketFavoriteItem(item));
+  state.websocketTab = "favorites";
+  state.editingWebSocketFavoriteNoteIndex = state.favorites.length - 1;
+  saveFavorites();
+  renderWebSocketTabs();
+  renderWebSocketLogs();
+  focusWebSocketFavoriteNoteInput(state.editingWebSocketFavoriteNoteIndex);
+  showToast("已加入 WebSocket 收藏，可直接填写备注");
+}
+
+async function resendWebSocketLogItemByIndex(logIndex, button) {
+  const logItem = state.websocketLogs[logIndex];
+  if (!logItem || logItem.topic === "WebSocket 系统") {
+    showToast("日志已变化，请重新选择消息", true);
+    return;
+  }
+
+  try {
+    button.disabled = true;
+    await sendWebSocketItem(logItem);
+    showToast("WebSocket 内容已再次发送");
+  } catch (error) {
+    showToast(error.message || "WebSocket 再次发送失败", true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function editWebSocketLogItemByIndex(logIndex) {
+  const logItem = state.websocketLogs[logIndex];
+  if (!logItem || logItem.topic === "WebSocket 系统") {
+    showToast("日志已变化，请重新选择消息", true);
+    return;
+  }
+
+  fillWebSocketFormFromItem(logItem);
+  showToast("已填入 WebSocket 发送区域");
+}
+
+function editWebSocketLogNoteByIndex(logIndex) {
+  const logItem = state.websocketLogs[logIndex];
+  if (!logItem || logItem.topic === "WebSocket 系统") {
+    showToast("日志已变化，请重新选择", true);
+    return;
+  }
+
+  state.editingWebSocketLogNoteIndex = logIndex;
+  renderWebSocketLogs();
+  focusWebSocketLogNoteInput(logIndex);
+}
+
+async function saveWebSocketLogNoteByIndex(logIndex, forcedNote) {
+  const logItem = state.websocketLogs[logIndex];
+  if (!logItem || logItem.topic === "WebSocket 系统") {
+    showToast("日志已变化，请重新选择", true);
+    return;
+  }
+
+  const noteInput = elements.websocketLogList.querySelector(
+    `.publish-favorites-note-input[data-websocket-log-index="${logIndex}"]`
+  );
+  const nextNote = forcedNote ?? noteInput?.value ?? "";
+
+  logItem.note = nextNote.trim();
+  state.editingWebSocketLogNoteIndex = null;
+
+  const favoriteItem = state.favorites.find((favorite) => isSameWebSocketFavorite(favorite, logItem));
+  if (favoriteItem) {
+    favoriteItem.note = logItem.note;
+    await saveFavorites();
+    if (state.websocketTab === "favorites") {
+      renderWebSocketFavorites();
+    }
+  }
+
+  renderWebSocketLogs();
+  showToast(logItem.note ? "备注已更新" : "备注已清空");
+}
+
+function cancelWebSocketLogNoteEdit() {
+  state.editingWebSocketLogNoteIndex = null;
+  renderWebSocketLogs();
+}
+
+function focusWebSocketLogNoteInput(logIndex) {
+  requestAnimationFrame(() => {
+    const noteInput = elements.websocketLogList.querySelector(
+      `.publish-favorites-note-input[data-websocket-log-index="${logIndex}"]`
+    );
+    if (!noteInput) {
+      return;
+    }
+
+    noteInput.focus();
+    noteInput.select();
+  });
+}
+
+function toggleWebSocketFavoriteByIndex(logIndex) {
+  const logItem = state.websocketLogs[logIndex];
+  if (!logItem || logItem.topic === "WebSocket 系统") {
+    showToast("当前日志不支持收藏", true);
+    return;
+  }
+
+  const existingIndex = state.favorites.findIndex((favorite) => isSameWebSocketFavorite(favorite, logItem));
+  if (existingIndex >= 0) {
+    state.favorites.splice(existingIndex, 1);
+    state.editingWebSocketFavoriteNoteIndex = null;
+    showToast("已取消收藏");
+  } else {
+    state.favorites.push(createWebSocketFavoriteItem(logItem));
+    state.websocketTab = "favorites";
+    state.editingWebSocketFavoriteNoteIndex = state.favorites.length - 1;
+    showToast("已加入 WebSocket 收藏，可直接填写备注");
+  }
+
+  saveFavorites();
+  renderWebSocketLogs();
+  renderWebSocketTabs();
+  if (state.editingWebSocketFavoriteNoteIndex !== null) {
+    focusWebSocketFavoriteNoteInput(state.editingWebSocketFavoriteNoteIndex);
+  }
+}
+
+function deleteWebSocketFavoriteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isWebSocketFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  state.favorites.splice(favoriteIndex, 1);
+  state.editingWebSocketFavoriteNoteIndex = null;
+  saveFavorites();
+  renderWebSocketFavorites();
+  renderWebSocketLogs();
+  showToast("已删除 WebSocket 收藏");
+}
+
+function editWebSocketFavoriteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isWebSocketFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  fillWebSocketFormFromItem(favoriteItem);
+  state.websocketTab = "history";
+  renderWebSocketTabs();
+  showToast("已填入 WebSocket 发送区域");
+}
+
+async function resendWebSocketFavoriteByIndex(favoriteIndex, button) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isWebSocketFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  try {
+    button.disabled = true;
+    await sendWebSocketItem(favoriteItem);
+    showToast("WebSocket 收藏已再次发送");
+  } catch (error) {
+    showToast(error.message || "WebSocket 收藏发送失败", true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function editWebSocketFavoriteNoteByIndex(favoriteIndex) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isWebSocketFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  state.editingWebSocketFavoriteNoteIndex = favoriteIndex;
+  renderWebSocketFavorites();
+  focusWebSocketFavoriteNoteInput(favoriteIndex);
+}
+
+async function saveWebSocketFavoriteNoteByIndex(favoriteIndex, forcedNote) {
+  const favoriteItem = state.favorites[favoriteIndex];
+  if (!isWebSocketFavoriteItem(favoriteItem)) {
+    showToast("收藏已变化，请重新选择", true);
+    return;
+  }
+
+  const noteInput = elements.websocketFavoritesList.querySelector(
+    `.publish-favorites-note-input[data-websocket-favorite-index="${favoriteIndex}"]`
+  );
+  const nextNote = forcedNote ?? noteInput?.value ?? "";
+
+  favoriteItem.note = nextNote.trim();
+  state.editingWebSocketFavoriteNoteIndex = null;
+  syncWebSocketLogNoteFromFavorite(favoriteItem);
+  await saveFavorites();
+  renderWebSocketFavorites();
+  renderWebSocketLogs();
+  showToast(favoriteItem.note ? "备注已更新" : "备注已清空");
+}
+
+function cancelWebSocketFavoriteNoteEdit() {
+  state.editingWebSocketFavoriteNoteIndex = null;
+  renderWebSocketFavorites();
+}
+
+function focusWebSocketFavoriteNoteInput(favoriteIndex) {
+  requestAnimationFrame(() => {
+    const noteInput = elements.websocketFavoritesList.querySelector(
+      `.publish-favorites-note-input[data-websocket-favorite-index="${favoriteIndex}"]`
+    );
+    if (!noteInput) {
+      return;
+    }
+
+    noteInput.focus();
+    noteInput.select();
+  });
+}
+
+function syncWebSocketLogNoteFromFavorite(favoriteItem) {
+  state.websocketLogs.forEach((logItem) => {
+    if (isSameWebSocketFavorite(favoriteItem, logItem)) {
+      logItem.note = favoriteItem.note || "";
+    }
+  });
+}
+
+async function sendWebSocketItem(item) {
+  await window.mqttApi.sendWebSocket({
+    messageType: Number(item.messageType) || 0,
+    message: item.message ?? "",
+  });
+}
+
+function fillWebSocketFormFromItem(item) {
+  if (item.clientId || item.url) {
+    elements.websocketUrlInput.value = String(item.clientId || item.url || "");
+  }
+
+  elements.websocketMessageTypeSelect.value = String(Number(item.messageType) || 0);
+  elements.websocketMessageInput.value = String(item.message ?? "");
+  elements.websocketMessageInput.focus();
+  scheduleConfigSync();
+}
+
 async function resendPublishHistoryByIndex(historyIndex, button) {
   const historyItem = state.publishHistory[historyIndex];
   if (!historyItem) {
@@ -2621,6 +3198,72 @@ async function handleHttpServerToggle() {
   } finally {
     elements.httpServerToggleButton.disabled = false;
   }
+}
+
+async function handleWebSocketConnectToggle() {
+  try {
+    elements.websocketConnectButton.disabled = true;
+
+    if (state.webSocketConnected) {
+      await window.mqttApi.disconnectWebSocket();
+      showToast("WebSocket 已断开");
+      return;
+    }
+
+    await window.mqttApi.connectWebSocket({
+      url: elements.websocketUrlInput.value.trim(),
+      messageType: Number(elements.websocketMessageTypeSelect.value),
+    });
+    showToast("WebSocket 连接成功");
+  } catch (error) {
+    showToast(error.message || "WebSocket 操作失败", true);
+  } finally {
+    elements.websocketConnectButton.disabled = false;
+  }
+}
+
+async function handleWebSocketSend() {
+  try {
+    elements.websocketSendButton.disabled = true;
+    await window.mqttApi.sendWebSocket({
+      messageType: Number(elements.websocketMessageTypeSelect.value),
+      message: elements.websocketMessageInput.value,
+    });
+    showToast("WebSocket 消息已发送");
+  } catch (error) {
+    showToast(error.message || "WebSocket 发送失败", true);
+  } finally {
+    elements.websocketSendButton.disabled = false;
+  }
+}
+
+function handleWebSocketFormat() {
+  const rawText = elements.websocketMessageInput.value.trim();
+  if (!rawText) {
+    normalizeWebSocketUrlInput();
+    showToast("WebSocket 地址已整理");
+    return;
+  }
+
+  try {
+    const parsed = JSON.parse(rawText);
+    elements.websocketMessageInput.value = JSON.stringify(parsed, null, 2);
+    showToast("WebSocket 内容已格式化");
+  } catch (error) {
+    normalizeWebSocketUrlInput();
+    showToast(`内容不是有效 JSON：${error.message}`, true);
+  }
+}
+
+function normalizeWebSocketUrlInput() {
+  const value = elements.websocketUrlInput.value.trim();
+  if (!value || /^wss?:\/\//i.test(value)) {
+    elements.websocketUrlInput.value = value;
+    return;
+  }
+
+  elements.websocketUrlInput.value = `ws://${value}`;
+  scheduleConfigSync();
 }
 
 function handleHttpLogListClick(event) {
@@ -2927,6 +3570,8 @@ function getConnectionPayload() {
     udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
     httpServerListenPort: Number(elements.httpServerPortInput.value) || 8080,
+    websocketUrl: elements.websocketUrlInput.value.trim(),
+    websocketMessageType: Number(elements.websocketMessageTypeSelect.value),
     networkSendType: Number(elements.networkMessageTypeSelect.value) || 1,
     subscriptions: [...state.subscriptions],
   };
@@ -2988,6 +3633,18 @@ function normalizeNetworkLog(item) {
   return item;
 }
 
+function isWebSocketLog(item) {
+  return ["WebSocket", "WebSocket 系统"].includes(String(item?.topic || ""));
+}
+
+function normalizeWebSocketLog(item) {
+  return {
+    ...item,
+    clientId: item.clientId || elements.websocketUrlInput.value.trim() || "未记录地址",
+    clientIp: item.clientIp || getWebSocketDisplayHost(item.clientId || elements.websocketUrlInput.value.trim()),
+  };
+}
+
 function normalizeHttpRequest(item) {
   return {
     time: item?.time || new Date().toISOString(),
@@ -3017,8 +3674,16 @@ function isNetworkFavoriteItem(item) {
   return item?.source === "network";
 }
 
+function isWebSocketFavoriteItem(item) {
+  return item?.source === "websocket";
+}
+
 function isNetworkFavorite(item) {
   return state.favorites.some((favorite) => isSameNetworkFavorite(favorite, item));
+}
+
+function isWebSocketFavorite(item) {
+  return state.favorites.some((favorite) => isSameWebSocketFavorite(favorite, item));
 }
 
 function isSameNetworkFavorite(favorite, item) {
@@ -3030,6 +3695,18 @@ function isSameNetworkFavorite(favorite, item) {
     && favorite.topic === item.topic
     && favoriteIsSent === Boolean(item.isSent)
     && String(favorite.clientId || "") === String(item.clientId || "")
+    && Number(favorite.messageType) === Number(item.messageType)
+    && String(favorite.message ?? "") === String(item.message ?? "");
+}
+
+function isSameWebSocketFavorite(favorite, item) {
+  const favoriteIsSent = Object.prototype.hasOwnProperty.call(favorite, "isSent")
+    ? Boolean(favorite.isSent)
+    : Boolean(item.isSent);
+
+  return isWebSocketFavoriteItem(favorite)
+    && favoriteIsSent === Boolean(item.isSent)
+    && String(favorite.clientId || favorite.url || "") === String(item.clientId || item.url || "")
     && Number(favorite.messageType) === Number(item.messageType)
     && String(favorite.message ?? "") === String(item.message ?? "");
 }
@@ -3049,12 +3726,43 @@ function createNetworkFavoriteItem(item) {
   };
 }
 
+function createWebSocketFavoriteItem(item) {
+  return {
+    source: "websocket",
+    time: item.time || new Date().toISOString(),
+    topic: "WebSocket",
+    message: String(item.message ?? ""),
+    messageType: Number(item.messageType) || 0,
+    isSent: Boolean(item.isSent),
+    clientId: String(item.clientId || item.url || elements.websocketUrlInput.value.trim()),
+    clientIp: String(item.clientIp || getWebSocketDisplayHost(item.clientId || elements.websocketUrlInput.value.trim())),
+    note: String(item.note || "").trim(),
+    createdAt: Date.now(),
+  };
+}
+
 function getNetworkDirectionText(item) {
   if (!Object.prototype.hasOwnProperty.call(item || {}, "isSent")) {
     return "方向未知";
   }
 
   return item.isSent ? "发送" : "接收";
+}
+
+function getWebSocketDirectionText(item) {
+  if (!Object.prototype.hasOwnProperty.call(item || {}, "isSent")) {
+    return "方向未知";
+  }
+
+  return item.isSent ? "发送" : "接收";
+}
+
+function getWebSocketDisplayHost(url) {
+  try {
+    return new URL(String(url || "")).host || "未知";
+  } catch {
+    return "未知";
+  }
 }
 
 function getTopicColor(topic) {

@@ -34,6 +34,7 @@ const DEFAULT_CONFIG = {
   udpServerListenPort: 9000,
   httpServerListenPort: 8080,
   websocketUrl: "ws://localhost:8080",
+  websocketServerListenPort: 8081,
   websocketMessageType: 1,
   networkSendType: 1,
   subscriptions: [],
@@ -70,6 +71,9 @@ class MqttService {
     this.isHttpServerRunning = false;
     this.webSocketClient = null;
     this.webSocketConnected = false;
+    this.webSocketServer = null;
+    this.webSocketServerClients = new Map();
+    this.isWebSocketServerRunning = false;
     this.config = { ...DEFAULT_CONFIG };
     this.publishHistory = [];
     this.favorites = [];
@@ -208,6 +212,7 @@ class MqttService {
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
       httpServerListenPort: Number(partialConfig.httpServerListenPort ?? this.config.httpServerListenPort) || 8080,
       websocketUrl: String(partialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
+      websocketServerListenPort: Number(partialConfig.websocketServerListenPort ?? this.config.websocketServerListenPort) || 8081,
       websocketMessageType: Number(partialConfig.websocketMessageType ?? this.config.websocketMessageType) || 1,
       networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
       clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
@@ -261,6 +266,9 @@ class MqttService {
       isUdpServerRunning: this.isUdpServerRunning,
       isHttpServerRunning: this.isHttpServerRunning,
       webSocketConnected: this.webSocketConnected,
+      isWebSocketServerRunning: this.isWebSocketServerRunning,
+      webSocketServerClientCount: this.webSocketServerClients.size,
+      webSocketServerClients: this.getWebSocketServerClientSnapshots(),
       publishHistory: [...this.publishHistory],
       favorites: [...this.favorites],
       lanScan: {
@@ -283,6 +291,15 @@ class MqttService {
 
   getTcpServerClientSnapshots() {
     return [...this.tcpServerClients.values()]
+      .map((item) => ({
+        ...item,
+        durationSeconds: Math.max(0, Math.floor((Date.now() - item.connectedAtMs) / 1000)),
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id, "zh-CN"));
+  }
+
+  getWebSocketServerClientSnapshots() {
+    return [...this.webSocketServerClients.values()]
       .map((item) => ({
         ...item,
         durationSeconds: Math.max(0, Math.floor((Date.now() - item.connectedAtMs) / 1000)),

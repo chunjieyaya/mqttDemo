@@ -2770,6 +2770,28 @@ function registerIpcHandlers() {
   });
 }
 
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  const { dialog } = require("electron");
+  dialog.showMessageBox({
+    type: "warning",
+    title: "提示",
+    message: "程序已在运行中，请勿重复打开！",
+    buttons: ["确定"],
+  }).then(() => {
+    app.quit();
+  });
+} else {
+  app.on("second-instance", () => {
+    if (mqttService.mainWindow) {
+      if (mqttService.mainWindow.isMinimized()) {
+        mqttService.mainWindow.restore();
+      }
+      mqttService.mainWindow.focus();
+    }
+  });
+}
+
 app.whenReady().then(async () => {
   await mqttService.loadConfig();
   await mqttService.loadPublishHistory();

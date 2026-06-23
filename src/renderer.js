@@ -63,8 +63,6 @@ const state = {
   },
 };
 
-const DEFAULT_WEBSOCKET_CLIENT_PORT = 8080;
-
 const elements = {
   toolNav: document.querySelector("#tool-nav"),
   appShell: document.querySelector(".app-shell"),
@@ -187,10 +185,8 @@ const elements = {
   networkFavoritesList: document.querySelector("#network-favorites-list"),
   websocketBadge: document.querySelector("#websocket-badge"),
   websocketUrlInput: document.querySelector("#websocket-url-input"),
-  websocketClientPortInput: document.querySelector("#websocket-client-port-input"),
   websocketLocalIpInput: document.querySelector("#websocket-local-ip-input"),
   websocketConnectButton: document.querySelector("#websocket-connect-button"),
-  websocketFormatButton: document.querySelector("#websocket-format-button"),
   websocketStatusText: document.querySelector("#websocket-status-text"),
   websocketServerBadge: document.querySelector("#websocket-server-badge"),
   websocketServerPortInput: document.querySelector("#websocket-server-port-input"),
@@ -413,7 +409,6 @@ function bindEvents() {
   elements.websocketConnectButton.addEventListener("click", handleWebSocketConnectToggle);
   elements.websocketServerToggleButton.addEventListener("click", handleWebSocketServerToggle);
   elements.websocketSendButton.addEventListener("click", handleWebSocketSend);
-  elements.websocketFormatButton.addEventListener("click", handleWebSocketFormat);
   elements.websocketSendChannelSelect.addEventListener("change", () => {
     renderWebSocketSendTargets();
     scheduleConfigSync();
@@ -552,7 +547,6 @@ function bindEvents() {
     elements.udpClientLocalPortInput,
     elements.udpServerPortInput,
     elements.websocketUrlInput,
-    elements.websocketClientPortInput,
     elements.websocketServerPortInput,
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
@@ -766,9 +760,7 @@ function applyState(nextState) {
   elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
-  const websocketClientConfig = getWebSocketClientConfig(nextState.config || {});
-  elements.websocketUrlInput.value = websocketClientConfig.host;
-  elements.websocketClientPortInput.value = String(websocketClientConfig.port);
+  elements.websocketUrlInput.value = nextState.config?.websocketUrl || "ws://localhost:8080";
   elements.websocketServerPortInput.value = String(nextState.config?.websocketServerListenPort || 8081);
   elements.websocketMessageTypeSelect.value = String(nextState.config?.websocketMessageType ?? 1);
   elements.networkMessageTypeSelect.value = String(nextState.config?.networkSendType ?? 1);
@@ -2878,9 +2870,7 @@ function fillWebSocketFormFromItem(item) {
     renderWebSocketSendTargets();
     elements.websocketServerTargetSelect.value = getWebSocketServerTargetFromItem(item);
   } else if (item.clientId || item.url) {
-    const clientConfig = parseWebSocketUrlForForm(String(item.clientId || item.url || ""));
-    elements.websocketUrlInput.value = clientConfig.host;
-    elements.websocketClientPortInput.value = String(clientConfig.port);
+    elements.websocketUrlInput.value = String(item.clientId || item.url || "");
   }
 
   elements.websocketMessageTypeSelect.value = String(Number(item.messageType) || 0);
@@ -3154,8 +3144,6 @@ async function handleWebSocketConnectToggle() {
 
     await window.mqttApi.connectWebSocket({
       url,
-      websocketClientHost: elements.websocketUrlInput.value.trim(),
-      websocketClientPort: getPortValue(elements.websocketClientPortInput, DEFAULT_WEBSOCKET_CLIENT_PORT),
       messageType: Number(elements.websocketMessageTypeSelect.value),
     });
     showToast("WebSocket 连接成功");
@@ -3210,108 +3198,17 @@ async function handleWebSocketServerToggle() {
   }
 }
 
-function handleWebSocketFormat() {
-  const rawText = elements.websocketMessageInput.value.trim();
-  if (!rawText) {
-    normalizeWebSocketUrlInput();
-    showToast("WebSocket 地址已整理");
-    return;
-  }
-
-  try {
-    const parsed = JSON.parse(rawText);
-    elements.websocketMessageInput.value = JSON.stringify(parsed, null, 2);
-    showToast("WebSocket 内容已格式化");
-  } catch (error) {
-    normalizeWebSocketUrlInput();
-    showToast(`内容不是有效 JSON：${error.message}`, true);
-  }
-}
-
-function normalizeWebSocketUrlInput() {
-  const value = elements.websocketUrlInput.value.trim();
-  if (!value) {
-    elements.websocketUrlInput.value = value;
-    return;
-  }
-
-  const url = getWebSocketClientUrl();
-  if (!/^wss?:\/\//i.test(value)) {
-    elements.websocketUrlInput.value = getWebSocketClientHostForInput(url);
-  }
-  elements.websocketClientPortInput.value = String(getWebSocketClientPortFromUrl(url));
-  scheduleConfigSync();
-}
-
-function getWebSocketClientConfig(config) {
-  const host = String(config.websocketClientHost || "").trim();
-  const port = Number(config.websocketClientPort) || DEFAULT_WEBSOCKET_CLIENT_PORT;
-  if (host) {
-    return { host, port };
-  }
-
-  const url = String(config.websocketUrl || `ws://localhost:${DEFAULT_WEBSOCKET_CLIENT_PORT}`).trim();
-  if (isWebSocketUrlWithPath(url)) {
-    return { host: url, port: getWebSocketClientPortFromUrl(url) };
-  }
-
-  return parseWebSocketUrlForForm(url);
-}
-
-function parseWebSocketUrlForForm(url) {
-  try {
-    const parsed = new URL(String(url || ""));
-    return {
-      host: parsed.hostname || "localhost",
-      port: Number(parsed.port) || DEFAULT_WEBSOCKET_CLIENT_PORT,
-    };
-  } catch {
-    return {
-      host: "localhost",
-      port: DEFAULT_WEBSOCKET_CLIENT_PORT,
-    };
-  }
-}
-
 function getWebSocketClientUrl() {
-  const rawHost = elements.websocketUrlInput.value.trim();
-  const port = getPortValue(elements.websocketClientPortInput, DEFAULT_WEBSOCKET_CLIENT_PORT);
-  if (!rawHost) {
-    throw new Error("请输入 WebSocket 服务 IP/地址");
+  const url = elements.websocketUrlInput.value.trim();
+  if (!url) {
+    throw new Error("请输入完整 WebSocket 地址");
   }
 
-  if (/^wss?:\/\//i.test(rawHost)) {
-    return rawHost;
+  if (!/^wss?:\/\//i.test(url)) {
+    throw new Error("完整 WebSocket 地址必须以 ws:// 或 wss:// 开头");
   }
 
-  // 用户只输入 IP/域名时自动补齐协议和端口，避免误把纯 IP 当成非法 URL。
-  const normalizedHost = rawHost.replace(/^\/+|\/+$/g, "");
-  return `ws://${normalizedHost}:${port}`;
-}
-
-function getWebSocketClientHostForInput(url) {
-  try {
-    return new URL(String(url || "")).hostname || elements.websocketUrlInput.value.trim();
-  } catch {
-    return elements.websocketUrlInput.value.trim();
-  }
-}
-
-function getWebSocketClientPortFromUrl(url) {
-  try {
-    return Number(new URL(String(url || "")).port) || DEFAULT_WEBSOCKET_CLIENT_PORT;
-  } catch {
-    return DEFAULT_WEBSOCKET_CLIENT_PORT;
-  }
-}
-
-function isWebSocketUrlWithPath(url) {
-  try {
-    const parsed = new URL(String(url || ""));
-    return parsed.pathname !== "/" || Boolean(parsed.search || parsed.hash);
-  } catch {
-    return false;
-  }
+  return url;
 }
 
 async function handleNetworkSend() {
@@ -3607,8 +3504,6 @@ function getConnectionPayload() {
     udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
     websocketUrl: getWebSocketClientUrlForConfig(),
-    websocketClientHost: elements.websocketUrlInput.value.trim(),
-    websocketClientPort: Number(elements.websocketClientPortInput.value) || DEFAULT_WEBSOCKET_CLIENT_PORT,
     websocketServerListenPort: Number(elements.websocketServerPortInput.value) || 8081,
     websocketMessageType: Number(elements.websocketMessageTypeSelect.value),
     networkSendType: Number(elements.networkMessageTypeSelect.value) || 1,

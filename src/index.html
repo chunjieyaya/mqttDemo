@@ -601,17 +601,10 @@
                 <span id="websocket-badge" class="status-badge disconnected">未连接</span>
               </div>
 
-              <div class="grid-two">
-                <label class="field">
-                  <span>服务 IP/地址</span>
-                  <input id="websocket-url-input" type="text" placeholder="192.168.1.10 或 ws://localhost:8080" />
-                </label>
-
-                <label class="field">
-                  <span>客户端端口</span>
-                  <input id="websocket-client-port-input" type="number" placeholder="8080" min="1" max="65535" />
-                </label>
-              </div>
+              <label class="field">
+                <span>完整 WebSocket 地址</span>
+                <input id="websocket-url-input" type="text" placeholder="ws://192.168.1.10:8080/mqtt 或 wss://23232?a=b" />
+              </label>
 
               <div class="grid-two">
                 <label class="field">
@@ -633,7 +626,6 @@
 
               <div class="action-row">
                 <button id="websocket-connect-button" class="primary-button" type="button">连接</button>
-                <button id="websocket-format-button" class="secondary-button" type="button">格式化地址</button>
               </div>
               <p id="websocket-status-text" class="muted-text"></p>
             </section>

@@ -32,8 +32,6 @@ const DEFAULT_CONFIG = {
   udpClientLocalPort: 0,
   udpServerListenPort: 9000,
   websocketUrl: "ws://localhost:8080",
-  websocketClientHost: "localhost",
-  websocketClientPort: 8080,
   websocketServerListenPort: 8081,
   websocketMessageType: 1,
   networkSendType: 1,
@@ -208,8 +206,6 @@ class MqttService {
       udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
       websocketUrl: String(partialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
-      websocketClientHost: String(partialConfig.websocketClientHost ?? this.config.websocketClientHost ?? "").trim(),
-      websocketClientPort: Number(partialConfig.websocketClientPort ?? this.config.websocketClientPort) || 8080,
       websocketServerListenPort: Number(partialConfig.websocketServerListenPort ?? this.config.websocketServerListenPort) || 8081,
       websocketMessageType: Number(partialConfig.websocketMessageType ?? this.config.websocketMessageType) || 1,
       networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
@@ -1354,8 +1350,6 @@ class MqttService {
 
     await this.updateConfig({
       websocketUrl: url,
-      websocketClientHost: String(payload?.websocketClientHost ?? this.config.websocketClientHost ?? "").trim(),
-      websocketClientPort: Number(payload?.websocketClientPort ?? this.config.websocketClientPort) || 8080,
       websocketMessageType: messageType,
     });
 
@@ -2381,6 +2375,20 @@ function getAppIconPath() {
 const mqttService = new MqttService();
 let appTray = null;
 
+function showMainWindowFromBackground() {
+  const mainWindow = mqttService.mainWindow;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  // 第二次启动或托盘唤醒时强制显示已有窗口，避免误以为程序没有打开。
+  mainWindow.show();
+  mainWindow.focus();
+}
+
 function createTray() {
   const iconPath = getAppIconPath();
   appTray = new Tray(iconPath);
@@ -2390,7 +2398,7 @@ function createTray() {
       label: "设置主题色",
       click: () => {
         if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
-          mqttService.mainWindow.show();
+          showMainWindowFromBackground();
           mqttService.mainWindow.webContents.send("tray:theme-color");
         }
       },
@@ -2399,7 +2407,7 @@ function createTray() {
       label: "关于",
       click: () => {
         if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
-          mqttService.mainWindow.show();
+          showMainWindowFromBackground();
           mqttService.mainWindow.webContents.send("tray:about");
         }
       },
@@ -2417,10 +2425,7 @@ function createTray() {
   appTray.setContextMenu(trayMenu);
 
   appTray.on("click", () => {
-    if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
-      mqttService.mainWindow.show();
-      mqttService.mainWindow.focus();
-    }
+    showMainWindowFromBackground();
   });
 }
 
@@ -2772,47 +2777,34 @@ function registerIpcHandlers() {
 
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
-  const { dialog } = require("electron");
-  dialog.showMessageBox({
-    type: "warning",
-    title: "提示",
-    message: "程序已在运行中，请勿重复打开！",
-    buttons: ["确定"],
-  }).then(() => {
-    app.quit();
-  });
+  app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mqttService.mainWindow) {
-      if (mqttService.mainWindow.isMinimized()) {
-        mqttService.mainWindow.restore();
+    showMainWindowFromBackground();
+  });
+
+  app.whenReady().then(async () => {
+    await mqttService.loadConfig();
+    await mqttService.loadPublishHistory();
+    await mqttService.loadLanScanHistory();
+    await mqttService.loadFavorites();
+    registerIpcHandlers();
+    createMainWindow();
+    createTray();
+
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow();
       }
-      mqttService.mainWindow.focus();
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") {
+      app.quit();
     }
   });
 }
-
-app.whenReady().then(async () => {
-  await mqttService.loadConfig();
-  await mqttService.loadPublishHistory();
-  await mqttService.loadLanScanHistory();
-  await mqttService.loadFavorites();
-  registerIpcHandlers();
-  createMainWindow();
-  createTray();
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
-    }
-  });
-});
-
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
-});
 
 app.on("before-quit", () => {
   if (appTray) {

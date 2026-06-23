@@ -787,11 +787,63 @@
                     <th>设备类型</th>
                     <th>IP 地址</th>
                     <th>MAC 地址</th>
-                    <th>端口状态</th>
-                    <th>扫描</th>
+                    <th>操作</th>
                   </tr>
                 </thead>
                 <tbody id="lan-device-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="tool-view" data-tool-view="lan-port-scan">
+        <section class="lan-port-scan-panel">
+          <div class="lan-port-scan-header">
+            <div>
+              <h2 id="lan-port-scan-title">端口扫描结果</h2>
+              <p id="lan-port-scan-summary" class="muted-text">扫描指定 IP 的所有开放端口</p>
+            </div>
+            <button id="lan-port-scan-back-button" class="secondary-button" type="button">返回设备列表</button>
+          </div>
+
+          <div class="lan-port-scan-stat-grid">
+            <div class="lan-stat-card">
+              <span>扫描 IP</span>
+              <strong id="lan-port-scan-ip">-</strong>
+            </div>
+            <div class="lan-stat-card">
+              <span>开放端口数</span>
+              <strong id="lan-port-scan-open-count">0</strong>
+            </div>
+            <div class="lan-stat-card">
+              <span>扫描进度</span>
+              <strong id="lan-port-scan-progress">0%</strong>
+            </div>
+          </div>
+
+          <div class="lan-port-scan-list-panel">
+            <div class="lan-list-toolbar">
+              <div>
+                <h3>开放端口列表</h3>
+                <p class="muted-text">显示该 IP 上所有开放的端口及其服务类型</p>
+              </div>
+              <div class="lan-list-controls">
+                <input id="lan-port-search-input" type="search" placeholder="搜索端口号或服务名" />
+              </div>
+            </div>
+
+            <div class="lan-table-wrap">
+              <table class="lan-table">
+                <thead>
+                  <tr>
+                    <th>端口号</th>
+                    <th>服务名称</th>
+                    <th>协议</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="lan-port-scan-table-body"></tbody>
               </table>
             </div>
           </div>

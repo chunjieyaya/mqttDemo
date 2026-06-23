@@ -736,6 +736,100 @@ textarea {
   cursor: not-allowed;
 }
 
+.lan-scan-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.lan-scan-inline-progress {
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lan-scan-detail-button {
+  padding: 4px 12px;
+  border: 1px solid #99d9cf;
+  border-radius: 6px;
+  background: #f0fdfa;
+  color: #0d9488;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.lan-scan-detail-button:hover {
+  border-color: #0d9488;
+  background: #ccfbf1;
+}
+
+/* 端口扫描结果页面样式 */
+.lan-port-scan-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: calc(100vh - 28px);
+  min-height: calc(100vh - 28px);
+}
+
+.lan-port-scan-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lan-port-scan-header h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.lan-port-scan-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lan-port-scan-list-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.lan-port-scan-list-panel .lan-table-wrap {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.lan-port-service-name {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.lan-port-protocol {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.lan-port-status-open {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.lan-port-empty-row td {
+  text-align: center;
+  padding: 40px;
+  color: var(--muted);
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) 12px minmax(0, 1fr);

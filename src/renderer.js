@@ -56,6 +56,10 @@ const state = {
     scanPort: 0,
     isScanningPort: null, // 正在扫描端口的IP地址
     singlePortScanProgress: null, // 单个IP端口扫描进度
+    portSearch: "", // 端口搜索结果搜索关键词
+    currentScanIp: null, // 当前正在扫描的IP
+    scannedPorts: [], // 已扫描的开放端口列表
+    stopScan: false, // 停止扫描标志
   },
 };
 
@@ -127,6 +131,13 @@ const elements = {
   lanDeviceTableBody: document.querySelector("#lan-device-table-body"),
   lanPortInput: document.querySelector("#lan-port-input"),
   lanPortScanButton: document.querySelector("#lan-port-scan-button"),
+  // 端口扫描结果页面元素
+  lanPortScanBackButton: document.querySelector("#lan-port-scan-back-button"),
+  lanPortScanIp: document.querySelector("#lan-port-scan-ip"),
+  lanPortScanOpenCount: document.querySelector("#lan-port-scan-open-count"),
+  lanPortScanProgress: document.querySelector("#lan-port-scan-progress"),
+  lanPortSearchInput: document.querySelector("#lan-port-search-input"),
+  lanPortScanTableBody: document.querySelector("#lan-port-scan-table-body"),
   tcpClientBadge: document.querySelector("#tcp-client-badge"),
   tcpServerBadge: document.querySelector("#tcp-server-badge"),
   udpClientBadge: document.querySelector("#udp-client-badge"),
@@ -352,6 +363,11 @@ function bindEvents() {
     }
   });
   elements.lanDeviceTableBody.addEventListener("click", handleLanDeviceTableClick);
+  elements.lanPortScanBackButton?.addEventListener("click", handleLanPortScanBack);
+  elements.lanPortSearchInput?.addEventListener("input", () => {
+    state.lanScan.portSearch = elements.lanPortSearchInput.value.trim();
+    renderLanPortScan();
+  });
 
   elements.tcpClientToggleButton.addEventListener("click", handleTcpClientToggle);
   elements.tcpClientPingButton.addEventListener("click", handleTcpClientPing);
@@ -3960,17 +3976,36 @@ function checkPortOpen(ip, port) {
 }
 
 function handleLanDeviceTableClick(event) {
-  const scanButton = event.target.closest(".lan-scan-port-button");
-  if (!scanButton) {
+  const button = event.target.closest("[data-lan-action]");
+  if (!button) {
     return;
   }
 
-  const ip = scanButton.dataset.lanIp;
+  const ip = button.dataset.lanIp;
+  const action = button.dataset.lanAction;
+
   if (!ip) {
     return;
   }
 
-  handleLanSingleIpPortScan(ip);
+  if (action === "scan") {
+    // 如果正在扫描该IP，则停止扫描
+    if (state.lanScan.isScanningPort === ip) {
+      state.lanScan.stopScan = true;
+      showToast(`正在停止 ${ip} 的端口扫描...`);
+      return;
+    }
+    // 否则开始扫描
+    handleLanSingleIpPortScan(ip);
+  } else if (action === "detail") {
+    // 查看上次扫描结果
+    const device = state.lanScan.devices.find(d => d.ip === ip);
+    if (device && device.openPorts && device.openPorts.length > 0) {
+      showLanPortScanPage(ip, device.openPorts);
+    } else {
+      showToast("该设备暂无扫描结果", true);
+    }
+  }
 }
 
 async function handleLanSingleIpPortScan(ip) {
@@ -3983,6 +4018,9 @@ async function handleLanSingleIpPortScan(ip) {
   const startPort = 21;
   const endPort = 65535;
   const total = endPort - startPort + 1;
+
+  // 重置停止标志
+  state.lanScan.stopScan = false;
 
   try {
     state.lanScan.isScanningPort = ip;
@@ -4000,6 +4038,16 @@ async function handleLanSingleIpPortScan(ip) {
     // 并发扫描，每次并发 200 个端口（提高扫描速度）
     const concurrency = 200;
     for (let port = startPort; port <= endPort; port += concurrency) {
+      // 检查是否停止扫描
+      if (state.lanScan.stopScan) {
+        state.lanScan.stopScan = false;
+        state.lanScan.isScanningPort = null;
+        state.lanScan.singlePortScanProgress = null;
+        renderLanScan();
+        showToast(`${ip} 端口扫描已停止`);
+        return;
+      }
+
       const batch = [];
       for (let i = 0; i < concurrency && port + i <= endPort; i++) {
         batch.push(port + i);
@@ -4039,16 +4087,23 @@ async function handleLanSingleIpPortScan(ip) {
 
     state.lanScan.isScanningPort = null;
     state.lanScan.singlePortScanProgress = null;
+    // 保存扫描结果到状态
+    state.lanScan.currentScanIp = ip;
+    state.lanScan.scannedPorts = [...openPorts];
     renderLanScan();
 
+    // 跳转到端口扫描结果页面
+    showLanPortScanPage(ip, openPorts);
+
     if (openPorts.length > 0) {
-      showToast(`${ip} 扫描完成，发现 ${openPorts.length} 个开放端口: ${openPorts.join(", ")}`);
+      showToast(`${ip} 扫描完成，发现 ${openPorts.length} 个开放端口`);
     } else {
       showToast(`${ip} 扫描完成，未发现开放端口`);
     }
   } catch (error) {
     state.lanScan.isScanningPort = null;
     state.lanScan.singlePortScanProgress = null;
+    state.lanScan.stopScan = false;
     renderLanScan();
     showToast(error.message || "端口扫描失败", true);
   }
@@ -4094,34 +4149,16 @@ function renderLanScan() {
   });
 
   if (!filteredDevices.length) {
-    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="6">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
+    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="5">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
     return;
   }
 
   elements.lanDeviceTableBody.innerHTML = filteredDevices.map((device) => {
-    const portStatus = device.portStatus;
-    const scanPort = device.scanPort;
-    let portStatusText = "-";
-    let portStatusClass = "";
-
-    // 单个IP端口扫描进度显示
     const isScanningThisIp = state.lanScan.isScanningPort === device.ip;
-    const scanProgress = state.lanScan.singlePortScanProgress;
-
-    if (isScanningThisIp && scanProgress) {
-      const percent = Math.round((scanProgress.scanned / scanProgress.total) * 100);
-      portStatusText = `<span class="lan-port-scanning">扫描中 ${percent}% (${scanProgress.scanned}/${scanProgress.total})</span>`;
-      portStatusClass = "lan-port-scanning";
-    } else if (state.lanScan.isPortScanning) {
-      portStatusText = "扫描中...";
-      portStatusClass = "lan-port-scanning";
-    } else if (portStatus === "open") {
-      portStatusText = `<span class="lan-port-open">✓ ${scanPort}</span>`;
-      portStatusClass = "lan-port-open-cell";
-    } else if (portStatus === "closed") {
-      portStatusText = `<span class="lan-port-closed">✗ ${scanPort}</span>`;
-      portStatusClass = "lan-port-closed-cell";
-    }
+    const scanProgress = isScanningThisIp ? state.lanScan.singlePortScanProgress : null;
+    const scanProgressText = scanProgress
+      ? `扫描进度 ${Math.min(100, Math.round((scanProgress.scanned / scanProgress.total) * 100))}% (${scanProgress.scanned}/${scanProgress.total})`
+      : "";
 
     return `
       <tr title="双击复制设备信息" data-lan-device="${escapeHtml(serializeLanDevice(device))}">
@@ -4131,11 +4168,16 @@ function renderLanScan() {
         <td>${escapeHtml(device.type)}</td>
         <td>${escapeHtml(device.ip)}</td>
         <td>${escapeHtml(device.mac || "未知")}</td>
-        <td class="${portStatusClass}">${portStatusText}</td>
-        <td>
-          <button type="button" class="lan-scan-port-button" data-lan-ip="${escapeHtml(device.ip)}" ${isScanningThisIp ? "disabled" : ""}>
-            ${isScanningThisIp ? "扫描中..." : "扫描"}
+        <td class="lan-scan-actions">
+          <button type="button" class="lan-scan-port-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="scan">
+            ${isScanningThisIp ? "停止" : "扫描"}
           </button>
+          ${scanProgressText ? `<span class="lan-scan-inline-progress">${escapeHtml(scanProgressText)}</span>` : ""}
+          ${device.openPorts && device.openPorts.length > 0 ? `
+            <button type="button" class="lan-scan-detail-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="detail">
+              详情
+            </button>
+          ` : ""}
         </td>
       </tr>
     `;
@@ -4173,6 +4215,109 @@ function getFilteredLanDevices() {
 
     return `${device.hostname} ${device.ip} ${device.mac} ${device.type}`.toLowerCase().includes(search);
   });
+}
+
+// 常见端口号对应的服务名称
+const WELL_KNOWN_PORTS = {
+  21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS",
+  67: "DHCP Server", 68: "DHCP Client", 69: "TFTP", 80: "HTTP",
+  110: "POP3", 111: "RPC", 135: "MS RPC", 137: "NetBIOS", 138: "NetBIOS",
+  139: "NetBIOS", 143: "IMAP", 161: "SNMP", 162: "SNMP Trap",
+  389: "LDAP", 443: "HTTPS", 445: "SMB", 512: "Rexec", 513: "Rlogin",
+  514: "Syslog", 515: "LPD", 548: "AFP", 554: "RTSP", 623: "IPMI",
+  626: "Apple AS", 631: "IPP", 636: "LDAPS", 993: "IMAPS", 995: "POP3S",
+  1080: "SOCKS", 1433: "MSSQL", 1434: "MSSQL Browser", 1521: "Oracle",
+  1701: "L2TP", 1723: "PPTP", 1883: "MQTT", 1900: "UPnP", 2049: "NFS",
+  2082: "cPanel", 2083: "cPanel SSL", 2086: "WHM", 2087: "WHM SSL",
+  2222: "DirectAdmin", 3306: "MySQL", 3389: "RDP", 4440: "Roundup",
+  4443: "HTTPS Alt", 5060: "SIP", 5222: "XMPP", 5432: "PostgreSQL",
+  5555: "Android Debug", 5900: "VNC", 5901: "VNC-1", 6379: "Redis",
+  6667: "IRC", 7001: "WebLogic", 8000: "HTTP Alt", 8008: "HTTP Alt",
+  8080: "HTTP Proxy", 8081: "HTTP Alt", 8082: "HTTP Alt", 8083: "HTTP Alt",
+  8088: "HTTP Alt", 8443: "HTTPS Alt", 8888: "HTTP Alt", 9000: "PHP-FPM",
+  9090: "WebSM", 9200: "Elasticsearch", 9300: "Elasticsearch",
+  27017: "MongoDB", 27018: "MongoDB Shard",
+};
+
+function getServiceName(port) {
+  return WELL_KNOWN_PORTS[port] || "未知服务";
+}
+
+function showLanPortScanPage(ip, openPorts) {
+  // 切换到端口扫描结果页面
+  document.querySelectorAll(".tool-view").forEach((view) => {
+    view.classList.remove("active");
+  });
+  const portScanView = document.querySelector('[data-tool-view="lan-port-scan"]');
+  if (portScanView) {
+    portScanView.classList.add("active");
+  }
+
+  // 更新状态
+  state.lanScan.currentScanIp = ip;
+  state.lanScan.scannedPorts = openPorts || [];
+
+  // 渲染端口扫描结果页面
+  renderLanPortScan();
+}
+
+function handleLanPortScanBack() {
+  // 返回设备列表页面
+  document.querySelectorAll(".tool-view").forEach((view) => {
+    view.classList.remove("active");
+  });
+  const lanView = document.querySelector('[data-tool-view="lan"]');
+  if (lanView) {
+    lanView.classList.add("active");
+  }
+}
+
+function renderLanPortScan() {
+  if (!elements.lanPortScanTableBody) {
+    return;
+  }
+
+  const ip = state.lanScan.currentScanIp || "-";
+  const openPorts = state.lanScan.scannedPorts || [];
+  const search = state.lanScan.portSearch.toLowerCase();
+
+  // 更新统计信息
+  elements.lanPortScanIp.textContent = ip;
+  elements.lanPortScanOpenCount.textContent = String(openPorts.length);
+
+  // 计算扫描进度
+  const progress = state.lanScan.singlePortScanProgress;
+  if (progress && progress.ip === ip) {
+    const percent = Math.round((progress.scanned / progress.total) * 100);
+    elements.lanPortScanProgress.textContent = `${percent}% (${progress.scanned}/${progress.total})`;
+  } else {
+    elements.lanPortScanProgress.textContent = "100%";
+  }
+
+  // 过滤端口列表
+  const filteredPorts = openPorts.filter((port) => {
+    if (!search) return true;
+    const serviceName = getServiceName(port).toLowerCase();
+    return String(port).includes(search) || serviceName.includes(search);
+  });
+
+  // 渲染端口列表
+  if (!filteredPorts.length) {
+    elements.lanPortScanTableBody.innerHTML = '<tr class="lan-port-empty-row"><td colspan="4">暂无开放端口</td></tr>';
+    return;
+  }
+
+  elements.lanPortScanTableBody.innerHTML = filteredPorts.map((port) => {
+    const serviceName = getServiceName(port);
+    return `
+      <tr>
+        <td><strong>${port}</strong></td>
+        <td class="lan-port-service-name">${escapeHtml(serviceName)}</td>
+        <td class="lan-port-protocol">TCP</td>
+        <td class="lan-port-status-open">开放</td>
+      </tr>
+    `;
+  }).join("");
 }
 
 function getDefaultLanRange(localIp) {

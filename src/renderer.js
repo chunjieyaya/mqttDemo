@@ -55,6 +55,7 @@ const state = {
     isPortScanning: false,
     scanPort: 0,
     isScanningPort: null, // 正在扫描端口的IP地址
+    singlePortScanProgress: null, // 单个IP端口扫描进度
   },
 };
 
@@ -3985,6 +3986,13 @@ async function handleLanSingleIpPortScan(ip) {
 
   try {
     state.lanScan.isScanningPort = ip;
+    // 立即初始化进度对象，确保渲染时能显示进度
+    state.lanScan.singlePortScanProgress = {
+      ip,
+      scanned: 0,
+      total,
+      openPorts: [],
+    };
     renderLanScan();
 
     const openPorts = [];

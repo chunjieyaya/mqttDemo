@@ -386,6 +386,31 @@ function bindEvents() {
     renderNetworkLogs();
     showToast("TCP/UDP 日志已清空");
   });
+  elements.websocketConnectButton.addEventListener("click", handleWebSocketConnectToggle);
+  elements.websocketSendButton.addEventListener("click", handleWebSocketSend);
+  elements.websocketFormatButton.addEventListener("click", handleWebSocketFormat);
+  elements.websocketAddFavoriteButton.addEventListener("click", addCurrentWebSocketFavorite);
+  elements.websocketLogList.addEventListener("click", handleWebSocketLogListClick);
+  elements.websocketLogList.addEventListener("keydown", handleWebSocketLogListKeydown);
+  elements.websocketFavoritesList.addEventListener("click", handleWebSocketFavoritesClick);
+  elements.websocketFavoritesList.addEventListener("keydown", handleWebSocketFavoritesKeydown);
+  elements.websocketTabs.querySelectorAll("[data-websocket-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.websocketTab = button.dataset.websocketTab || "history";
+      state.editingWebSocketFavoriteNoteIndex = null;
+      renderWebSocketTabs();
+    });
+  });
+  elements.websocketFavoritesSearchInput.addEventListener("input", () => {
+    state.websocketFavoritesSearch = elements.websocketFavoritesSearchInput.value.trim();
+    state.editingWebSocketFavoriteNoteIndex = null;
+    renderWebSocketFavorites();
+  });
+  elements.websocketClearLogsButton.addEventListener("click", () => {
+    state.websocketLogs = [];
+    renderWebSocketLogs();
+    showToast("WebSocket 日志已清空");
+  });
   elements.httpServerToggleButton.addEventListener("click", handleHttpServerToggle);
   elements.httpLogList.addEventListener("click", handleHttpLogListClick);
   elements.httpClearLogsButton.addEventListener("click", () => {
@@ -399,6 +424,12 @@ function bindEvents() {
     if (event.ctrlKey && event.key === "Enter") {
       event.preventDefault();
       handleNetworkSend();
+    }
+  });
+  elements.websocketMessageInput.addEventListener("keydown", (event) => {
+    if (event.ctrlKey && event.key === "Enter") {
+      event.preventDefault();
+      handleWebSocketSend();
     }
   });
   elements.lanDeviceTableBody.addEventListener("dblclick", async (event) => {
@@ -501,11 +532,13 @@ function bindEvents() {
     elements.udpClientLocalPortInput,
     elements.udpServerPortInput,
     elements.httpServerPortInput,
+    elements.websocketUrlInput,
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
   });
 
   elements.networkMessageTypeSelect.addEventListener("change", scheduleConfigSync);
+  elements.websocketMessageTypeSelect.addEventListener("change", scheduleConfigSync);
 }
 
 function bindLayoutResizeEvents() {
@@ -624,6 +657,12 @@ async function bootstrap() {
   });
 
   window.mqttApi.onLog((payload) => {
+    if (isWebSocketLog(payload)) {
+      state.websocketLogs.unshift(normalizeWebSocketLog(payload));
+      renderWebSocketLogs();
+      return;
+    }
+
     if (isNetworkLog(payload)) {
       state.networkLogs.unshift(normalizeNetworkLog(payload));
       renderNetworkLogs();
@@ -679,6 +718,7 @@ function applyState(nextState) {
   state.isHttpServerRunning = Boolean(nextState.isHttpServerRunning);
   state.publishHistory = Array.isArray(nextState.publishHistory) ? nextState.publishHistory : [];
   state.favorites = Array.isArray(nextState.favorites) ? nextState.favorites : [];
+  state.webSocketConnected = Boolean(nextState.webSocketConnected);
   state.publishHistoryVisibleCount = Math.min(
     Math.max(state.publishHistoryVisibleCount, 10),
     Math.max(state.publishHistory.length, 10)
@@ -712,6 +752,8 @@ function applyState(nextState) {
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
   elements.httpServerPortInput.value = String(nextState.config?.httpServerListenPort || 8080);
+  elements.websocketUrlInput.value = nextState.config?.websocketUrl || "ws://localhost:8080";
+  elements.websocketMessageTypeSelect.value = String(nextState.config?.websocketMessageType ?? 1);
   elements.networkMessageTypeSelect.value = String(nextState.config?.networkSendType ?? 1);
 }
 
@@ -730,6 +772,9 @@ function renderAll() {
   renderNetworkClientTargetModes();
   renderNetworkLogs();
   renderNetworkTabs();
+  renderWebSocketState();
+  renderWebSocketTabs();
+  renderWebSocketLogs();
   renderHttpState();
   renderHttpLogs();
   renderHttpRequestDetail();

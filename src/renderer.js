@@ -12,9 +12,6 @@ const state = {
   pendingLogs: [],
   networkLogs: [],
   websocketLogs: [],
-  httpLogs: [],
-  isHttpServerRunning: false,
-  selectedHttpLogIndex: -1,
   isLogPaused: false,
   publishHistory: [],
   favorites: [],
@@ -198,14 +195,6 @@ const elements = {
   websocketFavoritesPanel: document.querySelector("#websocket-favorites-panel"),
   websocketFavoritesSearchInput: document.querySelector("#websocket-favorites-search-input"),
   websocketFavoritesList: document.querySelector("#websocket-favorites-list-panel"),
-  httpServerBadge: document.querySelector("#http-server-badge"),
-  httpServerPortInput: document.querySelector("#http-server-port-input"),
-  httpServerToggleButton: document.querySelector("#http-server-toggle-button"),
-  httpServerStatusText: document.querySelector("#http-server-status-text"),
-  httpClearLogsButton: document.querySelector("#http-clear-logs-button"),
-  httpLogCount: document.querySelector("#http-log-count"),
-  httpLogList: document.querySelector("#http-log-list"),
-  httpRequestDetail: document.querySelector("#http-request-detail"),
 };
 
 // 进制转换工具元素（延迟初始化）
@@ -429,15 +418,6 @@ function bindEvents() {
     renderWebSocketLogs();
     showToast("WebSocket 日志已清空");
   });
-  elements.httpServerToggleButton.addEventListener("click", handleHttpServerToggle);
-  elements.httpLogList.addEventListener("click", handleHttpLogListClick);
-  elements.httpClearLogsButton.addEventListener("click", () => {
-    state.httpLogs = [];
-    state.selectedHttpLogIndex = -1;
-    renderHttpLogs();
-    renderHttpRequestDetail();
-    showToast("HTTP 请求日志已清空");
-  });
   elements.networkMessageInput.addEventListener("keydown", (event) => {
     if (event.ctrlKey && event.key === "Enter") {
       event.preventDefault();
@@ -549,7 +529,6 @@ function bindEvents() {
     elements.udpClientPortInput,
     elements.udpClientLocalPortInput,
     elements.udpServerPortInput,
-    elements.httpServerPortInput,
     elements.websocketUrlInput,
     elements.websocketServerPortInput,
   ].forEach((input) => {
@@ -708,13 +687,6 @@ async function bootstrap() {
     showToast(`扫描完成，发现 ${state.lanScan.devices.length} 台设备`);
   });
 
-  window.mqttApi.onHttpRequest?.((payload) => {
-    state.httpLogs.unshift(normalizeHttpRequest(payload));
-    state.selectedHttpLogIndex = 0;
-    renderHttpLogs();
-    renderHttpRequestDetail();
-  });
-
   const initialState = await window.mqttApi.getInitialState();
   applyState(initialState);
   if (!initialState.config?.clientId) {
@@ -734,7 +706,6 @@ function applyState(nextState) {
   state.tcpServerClients = Array.isArray(nextState.tcpServerClients) ? nextState.tcpServerClients : [];
   state.udpClientReady = Boolean(nextState.udpClientReady);
   state.isUdpServerRunning = Boolean(nextState.isUdpServerRunning);
-  state.isHttpServerRunning = Boolean(nextState.isHttpServerRunning);
   state.publishHistory = Array.isArray(nextState.publishHistory) ? nextState.publishHistory : [];
   state.favorites = Array.isArray(nextState.favorites) ? nextState.favorites : [];
   state.webSocketConnected = Boolean(nextState.webSocketConnected);
@@ -772,7 +743,6 @@ function applyState(nextState) {
   elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
-  elements.httpServerPortInput.value = String(nextState.config?.httpServerListenPort || 8080);
   elements.websocketUrlInput.value = nextState.config?.websocketUrl || "ws://localhost:8080";
   elements.websocketServerPortInput.value = String(nextState.config?.websocketServerListenPort || 8081);
   elements.websocketMessageTypeSelect.value = String(nextState.config?.websocketMessageType ?? 1);
@@ -797,9 +767,6 @@ function renderAll() {
   renderWebSocketState();
   renderWebSocketTabs();
   renderWebSocketLogs();
-  renderHttpState();
-  renderHttpLogs();
-  renderHttpRequestDetail();
   renderLanScan();
 }
 
@@ -1538,144 +1505,6 @@ function getFilteredWebSocketFavorites() {
 
       return searchableText.includes(keyword);
     });
-}
-
-function renderHttpState() {
-  setStatusBadge(elements.httpServerBadge, state.isHttpServerRunning, state.isHttpServerRunning ? "运行中" : "未启动");
-  elements.httpServerToggleButton.textContent = state.isHttpServerRunning ? "停止服务" : "启动服务";
-  elements.httpServerToggleButton.className = state.isHttpServerRunning ? "ghost-button" : "secondary-button";
-  elements.httpServerStatusText.textContent = state.isHttpServerRunning
-    ? `HTTP 服务已全网监听：0.0.0.0:${elements.httpServerPortInput.value || "8080"}，访问地址：http://${state.localIp}:${elements.httpServerPortInput.value || "8080"}`
-    : "HTTP 服务未启动";
-}
-
-function renderHttpLogs() {
-  elements.httpLogCount.textContent = String(state.httpLogs.length);
-
-  if (!state.httpLogs.length) {
-    elements.httpLogList.innerHTML = '<div class="log-empty">暂无 HTTP 请求日志</div>';
-    return;
-  }
-
-  elements.httpLogList.innerHTML = state.httpLogs
-    .map((item, index) => {
-      const timeText = new Date(item.time).toLocaleTimeString("zh-CN", {
-        hour12: false,
-      });
-      const isSelected = index === state.selectedHttpLogIndex;
-      const method = item.method || "GET";
-      const endpoint = [item.remoteAddress, item.remotePort].filter(Boolean).join(":") || "未知来源";
-      const queryCount = Object.keys(item.query || {}).length;
-      const bodyParamCount = countHttpParamEntries(item.bodyParams);
-      const bodyLength = String(item.body || "").length;
-      const summary = [
-        queryCount ? `Query ${queryCount}` : "",
-        bodyParamCount ? `参数 ${bodyParamCount}` : "",
-        bodyLength ? `Body ${bodyLength} 字符` : "",
-      ].filter(Boolean).join(" · ") || "无参数";
-
-      return `
-        <button type="button" class="http-log-item${isSelected ? " active" : ""}" data-http-log-index="${index}">
-          <span class="http-log-method">${escapeHtml(method)}</span>
-          <span class="http-log-main">
-            <strong title="${escapeHtml(item.url || "/")}">${escapeHtml(item.url || "/")}</strong>
-            <small>${escapeHtml(timeText)} · ${escapeHtml(endpoint)} · ${escapeHtml(summary)}</small>
-          </span>
-        </button>
-      `;
-    })
-    .join("");
-
-  elements.httpLogList.scrollTop = 0;
-}
-
-function renderHttpRequestDetail() {
-  const item = state.httpLogs[state.selectedHttpLogIndex];
-  if (!item) {
-    elements.httpRequestDetail.innerHTML = '<div class="log-empty">暂无请求，启动服务后访问对应端口。</div>';
-    return;
-  }
-
-  const endpoint = [item.remoteAddress, item.remotePort].filter(Boolean).join(":") || "未知来源";
-  const queryHtml = renderHttpObjectTable(item.query, "暂无 Query 参数");
-  const bodyParamsHtml = renderHttpObjectTable(item.bodyParams, "暂无可解析 Body 参数");
-  const headersHtml = renderHttpObjectTable(item.headers, "暂无请求头");
-  const bodyText = String(item.body || "");
-
-  elements.httpRequestDetail.innerHTML = `
-    <div class="http-detail-summary">
-      <div>
-        <span>请求类型</span>
-        <strong>${escapeHtml(item.method || "GET")}</strong>
-      </div>
-      <div>
-        <span>请求路径</span>
-        <strong title="${escapeHtml(item.url || "/")}">${escapeHtml(item.path || item.url || "/")}</strong>
-      </div>
-      <div>
-        <span>来源</span>
-        <strong>${escapeHtml(endpoint)}</strong>
-      </div>
-      <div>
-        <span>时间</span>
-        <strong>${escapeHtml(formatDateTime(item.time))}</strong>
-      </div>
-    </div>
-
-    <div class="http-detail-section">
-      <h3>Query 参数</h3>
-      ${queryHtml}
-    </div>
-    <div class="http-detail-section">
-      <h3>Body 参数</h3>
-      ${bodyParamsHtml}
-    </div>
-    <div class="http-detail-section">
-      <h3>Headers</h3>
-      ${headersHtml}
-    </div>
-    <div class="http-detail-section">
-      <h3>原始 Body</h3>
-      <pre class="http-body-preview">${escapeHtml(bodyText || "无请求体")}</pre>
-    </div>
-  `;
-}
-
-function renderHttpObjectTable(value, emptyText) {
-  const rows = flattenHttpObject(value);
-  if (!rows.length) {
-    return `<div class="http-empty">${escapeHtml(emptyText)}</div>`;
-  }
-
-  return `
-    <div class="http-param-table">
-      ${rows.map(([key, rowValue]) => `
-        <div class="http-param-row">
-          <span title="${escapeHtml(key)}">${escapeHtml(key)}</span>
-          <code title="${escapeHtml(rowValue)}">${escapeHtml(rowValue)}</code>
-        </div>
-      `).join("")}
-    </div>
-  `;
-}
-
-function flattenHttpObject(value, prefix = "") {
-  if (!value || typeof value !== "object") {
-    return [];
-  }
-
-  return Object.entries(value).flatMap(([key, item]) => {
-    const nextKey = prefix ? `${prefix}.${key}` : key;
-    if (item && typeof item === "object" && !Array.isArray(item)) {
-      return flattenHttpObject(item, nextKey);
-    }
-
-    return [[nextKey, Array.isArray(item) ? JSON.stringify(item) : String(item ?? "")]];
-  });
-}
-
-function countHttpParamEntries(value) {
-  return flattenHttpObject(value).length;
 }
 
 function renderNetworkFavorites() {
@@ -3283,27 +3112,6 @@ async function handleUdpServerToggle() {
   }
 }
 
-async function handleHttpServerToggle() {
-  try {
-    elements.httpServerToggleButton.disabled = true;
-
-    if (state.isHttpServerRunning) {
-      await window.mqttApi.stopHttpServer();
-      showToast("HTTP 服务已停止");
-      return;
-    }
-
-    await window.mqttApi.startHttpServer({
-      port: getPortValue(elements.httpServerPortInput, 8080),
-    });
-    showToast("HTTP 服务已启动");
-  } catch (error) {
-    showToast(error.message || "HTTP 服务操作失败", true);
-  } finally {
-    elements.httpServerToggleButton.disabled = false;
-  }
-}
-
 async function handleWebSocketConnectToggle() {
   try {
     elements.websocketConnectButton.disabled = true;
@@ -3397,17 +3205,6 @@ function normalizeWebSocketUrlInput() {
 
   elements.websocketUrlInput.value = `ws://${value}`;
   scheduleConfigSync();
-}
-
-function handleHttpLogListClick(event) {
-  const button = event.target.closest("[data-http-log-index]");
-  if (!button) {
-    return;
-  }
-
-  state.selectedHttpLogIndex = Number(button.dataset.httpLogIndex);
-  renderHttpLogs();
-  renderHttpRequestDetail();
 }
 
 async function handleNetworkSend() {
@@ -3702,7 +3499,6 @@ function getConnectionPayload() {
     udpClientPort: Number(elements.udpClientPortInput.value) || 9000,
     udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
-    httpServerListenPort: Number(elements.httpServerPortInput.value) || 8080,
     websocketUrl: elements.websocketUrlInput.value.trim(),
     websocketServerListenPort: Number(elements.websocketServerPortInput.value) || 8081,
     websocketMessageType: Number(elements.websocketMessageTypeSelect.value),
@@ -3776,23 +3572,6 @@ function normalizeWebSocketLog(item) {
     ...item,
     clientId: item.clientId || elements.websocketUrlInput.value.trim() || "未记录地址",
     clientIp: item.clientIp || getWebSocketDisplayHost(item.clientId || elements.websocketUrlInput.value.trim()),
-  };
-}
-
-function normalizeHttpRequest(item) {
-  return {
-    time: item?.time || new Date().toISOString(),
-    method: String(item?.method || "GET").toUpperCase(),
-    url: String(item?.url || "/"),
-    path: String(item?.path || item?.url || "/"),
-    query: normalizePlainObject(item?.query),
-    headers: normalizePlainObject(item?.headers),
-    body: String(item?.body ?? ""),
-    bodyParams: normalizePlainObject(item?.bodyParams),
-    remoteAddress: String(item?.remoteAddress || ""),
-    remotePort: String(item?.remotePort || ""),
-    localPort: String(item?.localPort || ""),
-    contentType: String(item?.contentType || ""),
   };
 }
 

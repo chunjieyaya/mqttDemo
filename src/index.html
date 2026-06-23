@@ -39,10 +39,7 @@
           <span class="tool-nav-icon">WS</span>
           <span>WebSocket</span>
         </button>
-        <button type="button" class="tool-nav-item" data-tool="http">
-          <span class="tool-nav-icon">HT</span>
-          <span>HTTP服务</span>
-        </button>
+
         <button type="button" class="tool-nav-item" data-tool="lan">
           <span class="tool-nav-icon">LN</span>
           <span>局域网扫描</span>
@@ -717,49 +714,6 @@
         </div>
       </div>
 
-      <div class="tool-view" data-tool-view="http">
-        <div class="http-shell">
-          <aside class="http-sidebar">
-            <section class="panel">
-              <div class="panel-title-row">
-                <h2>HTTP 服务</h2>
-                <span id="http-server-badge" class="status-badge disconnected">未启动</span>
-              </div>
-
-              <label class="field">
-                <span>监听端口</span>
-                <input id="http-server-port-input" type="number" placeholder="8080" min="1" max="65535" />
-              </label>
-
-              <button id="http-server-toggle-button" class="secondary-button" type="button">启动服务</button>
-              <p id="http-server-status-text" class="muted-text"></p>
-            </section>
-
-            <section class="panel">
-              <div class="panel-title-row">
-                <h2>请求详情</h2>
-              </div>
-              <div id="http-request-detail" class="http-request-detail">
-                <div class="log-empty">暂无请求，启动服务后访问对应端口。</div>
-              </div>
-            </section>
-          </aside>
-
-          <main class="http-content">
-            <section class="panel log-panel">
-              <div class="panel-title-row">
-                <h2>HTTP 请求日志</h2>
-                <div class="log-controls">
-                  <button id="http-clear-logs-button" class="ghost-button" type="button">清空日志</button>
-                  <span id="http-log-count" class="panel-metric">0</span>
-                </div>
-              </div>
-
-              <div id="http-log-list" class="log-list http-log-list"></div>
-            </section>
-          </main>
-        </div>
-      </div>
 
       <div class="tool-view" data-tool-view="lan">
         <section class="lan-scan-panel">

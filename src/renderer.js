@@ -63,6 +63,8 @@ const state = {
   },
 };
 
+const DEFAULT_WEBSOCKET_CLIENT_PORT = 8080;
+
 const elements = {
   toolNav: document.querySelector("#tool-nav"),
   appShell: document.querySelector(".app-shell"),
@@ -185,6 +187,7 @@ const elements = {
   networkFavoritesList: document.querySelector("#network-favorites-list"),
   websocketBadge: document.querySelector("#websocket-badge"),
   websocketUrlInput: document.querySelector("#websocket-url-input"),
+  websocketClientPortInput: document.querySelector("#websocket-client-port-input"),
   websocketLocalIpInput: document.querySelector("#websocket-local-ip-input"),
   websocketConnectButton: document.querySelector("#websocket-connect-button"),
   websocketFormatButton: document.querySelector("#websocket-format-button"),
@@ -549,6 +552,7 @@ function bindEvents() {
     elements.udpClientLocalPortInput,
     elements.udpServerPortInput,
     elements.websocketUrlInput,
+    elements.websocketClientPortInput,
     elements.websocketServerPortInput,
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
@@ -762,7 +766,9 @@ function applyState(nextState) {
   elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
-  elements.websocketUrlInput.value = nextState.config?.websocketUrl || "ws://localhost:8080";
+  const websocketClientConfig = getWebSocketClientConfig(nextState.config || {});
+  elements.websocketUrlInput.value = websocketClientConfig.host;
+  elements.websocketClientPortInput.value = String(websocketClientConfig.port);
   elements.websocketServerPortInput.value = String(nextState.config?.websocketServerListenPort || 8081);
   elements.websocketMessageTypeSelect.value = String(nextState.config?.websocketMessageType ?? 1);
   elements.networkMessageTypeSelect.value = String(nextState.config?.networkSendType ?? 1);
@@ -1330,7 +1336,7 @@ function renderWebSocketState() {
   elements.websocketServerToggleButton.textContent = state.isWebSocketServerRunning ? "停止服务端" : "启动服务端";
   elements.websocketServerToggleButton.className = state.isWebSocketServerRunning ? "ghost-button" : "secondary-button";
   elements.websocketStatusText.textContent = state.webSocketConnected
-    ? `已连接：${elements.websocketUrlInput.value || "ws://localhost:8080"}`
+    ? `已连接：${getWebSocketClientUrl()}`
     : "WebSocket 未连接";
   elements.websocketServerStatusText.textContent = state.isWebSocketServerRunning
     ? `WebSocket 服务端已启动：ws://${state.localIp}:${elements.websocketServerPortInput.value || "8081"}，客户端 ${state.webSocketServerClients.length} 个`
@@ -2595,14 +2601,15 @@ function addCurrentWebSocketFavorite() {
   const isServerChannel = elements.websocketSendChannelSelect.value === "server";
   const serverTarget = isServerChannel ? elements.websocketServerTargetSelect.value : "";
   const serverTargetText = serverTarget || "全部客户端";
+  const clientUrl = getWebSocketClientUrlForConfig();
   const item = {
     time: new Date().toISOString(),
     topic: isServerChannel ? "WebSocket 服务端" : "WebSocket",
     message,
     messageType: Number(elements.websocketMessageTypeSelect.value) || 0,
     isSent: true,
-    clientId: isServerChannel ? serverTargetText : elements.websocketUrlInput.value.trim(),
-    clientIp: isServerChannel ? getLocalWebSocketServerAddress() : getWebSocketDisplayHost(elements.websocketUrlInput.value.trim()),
+    clientId: isServerChannel ? serverTargetText : clientUrl,
+    clientIp: isServerChannel ? getLocalWebSocketServerAddress() : getWebSocketDisplayHost(clientUrl),
     websocketChannel: isServerChannel ? "server" : "client",
   };
 
@@ -2871,7 +2878,9 @@ function fillWebSocketFormFromItem(item) {
     renderWebSocketSendTargets();
     elements.websocketServerTargetSelect.value = getWebSocketServerTargetFromItem(item);
   } else if (item.clientId || item.url) {
-    elements.websocketUrlInput.value = String(item.clientId || item.url || "");
+    const clientConfig = parseWebSocketUrlForForm(String(item.clientId || item.url || ""));
+    elements.websocketUrlInput.value = clientConfig.host;
+    elements.websocketClientPortInput.value = String(clientConfig.port);
   }
 
   elements.websocketMessageTypeSelect.value = String(Number(item.messageType) || 0);
@@ -3141,8 +3150,12 @@ async function handleWebSocketConnectToggle() {
       return;
     }
 
+    const url = getWebSocketClientUrl();
+
     await window.mqttApi.connectWebSocket({
-      url: elements.websocketUrlInput.value.trim(),
+      url,
+      websocketClientHost: elements.websocketUrlInput.value.trim(),
+      websocketClientPort: getPortValue(elements.websocketClientPortInput, DEFAULT_WEBSOCKET_CLIENT_PORT),
       messageType: Number(elements.websocketMessageTypeSelect.value),
     });
     showToast("WebSocket 连接成功");
@@ -3217,13 +3230,88 @@ function handleWebSocketFormat() {
 
 function normalizeWebSocketUrlInput() {
   const value = elements.websocketUrlInput.value.trim();
-  if (!value || /^wss?:\/\//i.test(value)) {
+  if (!value) {
     elements.websocketUrlInput.value = value;
     return;
   }
 
-  elements.websocketUrlInput.value = `ws://${value}`;
+  const url = getWebSocketClientUrl();
+  if (!/^wss?:\/\//i.test(value)) {
+    elements.websocketUrlInput.value = getWebSocketClientHostForInput(url);
+  }
+  elements.websocketClientPortInput.value = String(getWebSocketClientPortFromUrl(url));
   scheduleConfigSync();
+}
+
+function getWebSocketClientConfig(config) {
+  const host = String(config.websocketClientHost || "").trim();
+  const port = Number(config.websocketClientPort) || DEFAULT_WEBSOCKET_CLIENT_PORT;
+  if (host) {
+    return { host, port };
+  }
+
+  const url = String(config.websocketUrl || `ws://localhost:${DEFAULT_WEBSOCKET_CLIENT_PORT}`).trim();
+  if (isWebSocketUrlWithPath(url)) {
+    return { host: url, port: getWebSocketClientPortFromUrl(url) };
+  }
+
+  return parseWebSocketUrlForForm(url);
+}
+
+function parseWebSocketUrlForForm(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    return {
+      host: parsed.hostname || "localhost",
+      port: Number(parsed.port) || DEFAULT_WEBSOCKET_CLIENT_PORT,
+    };
+  } catch {
+    return {
+      host: "localhost",
+      port: DEFAULT_WEBSOCKET_CLIENT_PORT,
+    };
+  }
+}
+
+function getWebSocketClientUrl() {
+  const rawHost = elements.websocketUrlInput.value.trim();
+  const port = getPortValue(elements.websocketClientPortInput, DEFAULT_WEBSOCKET_CLIENT_PORT);
+  if (!rawHost) {
+    throw new Error("请输入 WebSocket 服务 IP/地址");
+  }
+
+  if (/^wss?:\/\//i.test(rawHost)) {
+    return rawHost;
+  }
+
+  // 用户只输入 IP/域名时自动补齐协议和端口，避免误把纯 IP 当成非法 URL。
+  const normalizedHost = rawHost.replace(/^\/+|\/+$/g, "");
+  return `ws://${normalizedHost}:${port}`;
+}
+
+function getWebSocketClientHostForInput(url) {
+  try {
+    return new URL(String(url || "")).hostname || elements.websocketUrlInput.value.trim();
+  } catch {
+    return elements.websocketUrlInput.value.trim();
+  }
+}
+
+function getWebSocketClientPortFromUrl(url) {
+  try {
+    return Number(new URL(String(url || "")).port) || DEFAULT_WEBSOCKET_CLIENT_PORT;
+  } catch {
+    return DEFAULT_WEBSOCKET_CLIENT_PORT;
+  }
+}
+
+function isWebSocketUrlWithPath(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    return parsed.pathname !== "/" || Boolean(parsed.search || parsed.hash);
+  } catch {
+    return false;
+  }
 }
 
 async function handleNetworkSend() {
@@ -3518,12 +3606,22 @@ function getConnectionPayload() {
     udpClientPort: Number(elements.udpClientPortInput.value) || 9000,
     udpClientLocalPort: Number(elements.udpClientLocalPortInput.value) || 0,
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
-    websocketUrl: elements.websocketUrlInput.value.trim(),
+    websocketUrl: getWebSocketClientUrlForConfig(),
+    websocketClientHost: elements.websocketUrlInput.value.trim(),
+    websocketClientPort: Number(elements.websocketClientPortInput.value) || DEFAULT_WEBSOCKET_CLIENT_PORT,
     websocketServerListenPort: Number(elements.websocketServerPortInput.value) || 8081,
     websocketMessageType: Number(elements.websocketMessageTypeSelect.value),
     networkSendType: Number(elements.networkMessageTypeSelect.value) || 1,
     subscriptions: [...state.subscriptions],
   };
+}
+
+function getWebSocketClientUrlForConfig() {
+  try {
+    return getWebSocketClientUrl();
+  } catch {
+    return elements.websocketUrlInput.value.trim();
+  }
 }
 
 function isServerAuthEnabled() {
@@ -3587,10 +3685,11 @@ function isWebSocketLog(item) {
 }
 
 function normalizeWebSocketLog(item) {
+  const clientUrl = getWebSocketClientUrlForConfig();
   return {
     ...item,
-    clientId: item.clientId || elements.websocketUrlInput.value.trim() || "未记录地址",
-    clientIp: item.clientIp || getWebSocketDisplayHost(item.clientId || elements.websocketUrlInput.value.trim()),
+    clientId: item.clientId || clientUrl || "未记录地址",
+    clientIp: item.clientIp || getWebSocketDisplayHost(item.clientId || clientUrl),
   };
 }
 
@@ -3660,6 +3759,7 @@ function createNetworkFavoriteItem(item) {
 }
 
 function createWebSocketFavoriteItem(item) {
+  const clientUrl = getWebSocketClientUrlForConfig();
   return {
     source: "websocket",
     time: item.time || new Date().toISOString(),
@@ -3667,8 +3767,8 @@ function createWebSocketFavoriteItem(item) {
     message: String(item.message ?? ""),
     messageType: Number(item.messageType) || 0,
     isSent: Boolean(item.isSent),
-    clientId: String(item.clientId || item.url || elements.websocketUrlInput.value.trim()),
-    clientIp: String(item.clientIp || getWebSocketDisplayHost(item.clientId || elements.websocketUrlInput.value.trim())),
+    clientId: String(item.clientId || item.url || clientUrl),
+    clientIp: String(item.clientIp || getWebSocketDisplayHost(item.clientId || clientUrl)),
     websocketChannel: getWebSocketChannelFromItem(item),
     note: String(item.note || "").trim(),
     createdAt: Date.now(),

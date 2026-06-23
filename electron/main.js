@@ -32,6 +32,8 @@ const DEFAULT_CONFIG = {
   udpClientLocalPort: 0,
   udpServerListenPort: 9000,
   websocketUrl: "ws://localhost:8080",
+  websocketClientHost: "localhost",
+  websocketClientPort: 8080,
   websocketServerListenPort: 8081,
   websocketMessageType: 1,
   networkSendType: 1,
@@ -206,6 +208,8 @@ class MqttService {
       udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
       websocketUrl: String(partialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
+      websocketClientHost: String(partialConfig.websocketClientHost ?? this.config.websocketClientHost ?? "").trim(),
+      websocketClientPort: Number(partialConfig.websocketClientPort ?? this.config.websocketClientPort) || 8080,
       websocketServerListenPort: Number(partialConfig.websocketServerListenPort ?? this.config.websocketServerListenPort) || 8081,
       websocketMessageType: Number(partialConfig.websocketMessageType ?? this.config.websocketMessageType) || 1,
       networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
@@ -1350,6 +1354,8 @@ class MqttService {
 
     await this.updateConfig({
       websocketUrl: url,
+      websocketClientHost: String(payload?.websocketClientHost ?? this.config.websocketClientHost ?? "").trim(),
+      websocketClientPort: Number(payload?.websocketClientPort ?? this.config.websocketClientPort) || 8080,
       websocketMessageType: messageType,
     });
 

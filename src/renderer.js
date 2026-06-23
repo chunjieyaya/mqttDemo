@@ -263,6 +263,15 @@ const MAX_SIDEBAR_WIDTH = 620;
 function bindEvents() {
   bindLayoutResizeEvents();
   document.addEventListener("keydown", handleGlobalShortcuts);
+
+  // 右键菜单支持
+  document.addEventListener("contextmenu", (event) => {
+    const isInput = event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA" || event.target.isContentEditable;
+    if (window.mqttApi && window.mqttApi.showContextMenu) {
+      window.mqttApi.showContextMenu({ isInput });
+    }
+  });
+
   elements.toolNav.addEventListener("click", handleToolNavClick);
   elements.connectButton.addEventListener("click", handleConnectToggle);
   elements.serverToggleButton.addEventListener("click", handleServerToggle);

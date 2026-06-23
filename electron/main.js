@@ -66,6 +66,7 @@ class MqttService {
     this.isUdpServerRunning = false;
     this.webSocketClient = null;
     this.webSocketConnected = false;
+    this.isWebSocketManualDisconnect = false;
     this.webSocketServer = null;
     this.webSocketServerClients = new Map();
     this.isWebSocketServerRunning = false;
@@ -207,7 +208,7 @@ class MqttService {
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
       websocketUrl: String(partialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
       websocketServerListenPort: Number(partialConfig.websocketServerListenPort ?? this.config.websocketServerListenPort) || 8081,
-      websocketMessageType: Number(partialConfig.websocketMessageType ?? this.config.websocketMessageType) || 1,
+      websocketMessageType: normalizeMessageType(partialConfig.websocketMessageType ?? this.config.websocketMessageType, 1),
       networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
       clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
       subscriptions: Array.isArray(partialConfig.subscriptions)
@@ -1346,7 +1347,7 @@ class MqttService {
 
     const url = String(payload?.url ?? this.config.websocketUrl ?? "").trim();
     validateWebSocketUrl(url);
-    const messageType = Number(payload?.messageType ?? this.config.websocketMessageType) || 1;
+    const messageType = normalizeMessageType(payload?.messageType ?? this.config.websocketMessageType, 1);
 
     await this.updateConfig({
       websocketUrl: url,
@@ -1358,6 +1359,7 @@ class MqttService {
     });
     this.webSocketClient = socket;
     this.webSocketConnected = false;
+    this.isWebSocketManualDisconnect = false;
     this.emitState();
     this.pushWebSocketLog(`正在连接 ${url}...`);
 
@@ -1418,14 +1420,18 @@ class MqttService {
 
     socket.on("close", (code, reason) => {
       const wasConnected = this.webSocketConnected;
+      const reasonTextValue = reason?.length ? reason.toString("utf8") : "";
+      const isNormalClientDisconnect = code === 1000 && reasonTextValue === "client disconnect";
+      const shouldSuppressCloseLog = this.isWebSocketManualDisconnect || isNormalClientDisconnect;
       if (this.webSocketClient === socket) {
         this.webSocketClient = null;
       }
       this.webSocketConnected = false;
+      this.isWebSocketManualDisconnect = false;
       this.emitState();
 
-      if (wasConnected) {
-        const reasonText = reason?.length ? `，原因：${reason.toString("utf8")}` : "";
+      if (wasConnected && !shouldSuppressCloseLog) {
+        const reasonText = reasonTextValue ? `，原因：${reasonTextValue}` : "";
         this.pushWebSocketLog(`已断开，代码：${code}${reasonText}`);
       }
     });
@@ -1437,9 +1443,11 @@ class MqttService {
     const socket = this.webSocketClient;
     this.webSocketClient = null;
     this.webSocketConnected = false;
+    this.isWebSocketManualDisconnect = true;
     this.emitState();
 
     if (!socket) {
+      this.isWebSocketManualDisconnect = false;
       return this.getState();
     }
 
@@ -2060,6 +2068,12 @@ function normalizeNetworkTargetMode(value) {
   return value === "range" ? "range" : "single";
 }
 
+function normalizeMessageType(value, fallback = 0) {
+  const type = Number(value);
+  // 消息类型 0 代表 UTF-8 文本，不能用 `|| fallback`，否则会被误判为空值。
+  return Number.isInteger(type) && type >= 0 && type <= 4 ? type : fallback;
+}
+
 function expandIpRange(input) {
   const text = String(input || "").trim();
   const match = text.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(?:(\d{1,3}(?:\.\d{1,3}){3})|(\d{1,3}))$/);
@@ -2414,6 +2428,16 @@ function createTray() {
     },
     { type: "separator" },
     {
+      label: "开发者工具",
+      click: () => {
+        const mainWindow = mqttService.mainWindow;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.openDevTools();
+        }
+      },
+    },
+    { type: "separator" },
+    {
       label: "退出",
       click: () => {
         app.quit();
@@ -2604,6 +2628,26 @@ function createMainWindow() {
 
   // loading 是独立窗口，主窗口在 renderer 完成首屏初始化后再显示，避免启动时出现空白窗体。
   ipcMain.on("app:renderer-ready", handleRendererReady);
+
+  // 右键菜单支持
+  ipcMain.on("show-context-menu", (event, { isInput }) => {
+    const menuTemplate = isInput
+      ? [
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { type: "separator" },
+          { role: "selectAll" },
+        ]
+      : [
+          { role: "copy" },
+          { type: "separator" },
+          { role: "selectAll" },
+        ];
+
+    const contextMenu = Menu.buildFromTemplate(menuTemplate);
+    contextMenu.popup({ window: mainWindow });
+  });
 
   mainWindow.loadFile(htmlPath).catch(error => {
     console.error("Failed to load HTML:", error);

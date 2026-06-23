@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("mqttApi", {
+  showContextMenu: (payload) => ipcRenderer.send("show-context-menu", payload),
   getInitialState: () => ipcRenderer.invoke("app:get-initial-state"),
   updateConfig: (payload) => ipcRenderer.invoke("config:update", payload),
   connect: (payload) => ipcRenderer.invoke("mqtt:connect", payload),

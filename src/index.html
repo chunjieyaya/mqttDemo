@@ -628,6 +628,21 @@
               <p id="websocket-status-text" class="muted-text"></p>
             </section>
 
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>WebSocket 服务端</h2>
+                <span id="websocket-server-badge" class="status-badge disconnected">未启动</span>
+              </div>
+
+              <label class="field">
+                <span>监听端口</span>
+                <input id="websocket-server-port-input" type="number" placeholder="8081" min="1" max="65535" />
+              </label>
+
+              <button id="websocket-server-toggle-button" class="secondary-button" type="button">启动服务端</button>
+              <p id="websocket-server-status-text" class="muted-text"></p>
+            </section>
+
           </aside>
 
           <main class="websocket-content">
@@ -635,6 +650,21 @@
               <div class="panel-title-row">
                 <h2>消息发送</h2>
                 <span class="muted-text">支持 Base64 / 十六进制二进制载荷</span>
+              </div>
+
+              <div class="grid-two">
+                <label class="field">
+                  <span>发送通道</span>
+                  <select id="websocket-send-channel-select">
+                    <option value="client">WebSocket 客户端</option>
+                    <option value="server">WebSocket 服务端</option>
+                  </select>
+                </label>
+
+                <label id="websocket-server-target-field" class="field" hidden>
+                  <span>服务端客户端目标</span>
+                  <select id="websocket-server-target-select"></select>
+                </label>
               </div>
 
               <label class="field">

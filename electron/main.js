@@ -1805,6 +1805,12 @@ function getWebSocketHost(url) {
   }
 }
 
+function createWebSocketServerClientId(request) {
+  const address = normalizeIpAddress(request?.socket?.remoteAddress || "");
+  const port = request?.socket?.remotePort || "";
+  return `${address || "unknown"}:${port || "0"}`;
+}
+
 function normalizeWebSocketData(data) {
   if (Buffer.isBuffer(data)) {
     return data;
@@ -1819,6 +1825,18 @@ function normalizeWebSocketData(data) {
   }
 
   return Buffer.from(String(data ?? ""), "utf8");
+}
+
+function sendWebSocketRaw(socket, payload) {
+  return new Promise((resolve, reject) => {
+    socket.send(payload, (error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
 }
 
 function closeWebSocket(socket) {
@@ -1848,6 +1866,47 @@ function closeWebSocket(socket) {
       clearTimeout(timer);
       resolve();
     }
+  });
+}
+
+function closeWebSocketServer(server) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve();
+    };
+
+    for (const socket of server.clients || []) {
+      try {
+        socket.close(1001, "server stopped");
+      } catch {
+        try {
+          socket.terminate();
+        } catch {
+          // 单个客户端关闭失败不影响服务端整体释放。
+        }
+      }
+    }
+
+    const timer = setTimeout(() => {
+      for (const socket of server.clients || []) {
+        try {
+          socket.terminate();
+        } catch {
+          // 超时兜底关闭客户端连接。
+        }
+      }
+      finish();
+    }, 800);
+
+    server.close(() => {
+      clearTimeout(timer);
+      finish();
+    });
   });
 }
 
@@ -2601,6 +2660,7 @@ function createMainWindow() {
       await mqttService.closeUdpClient();
       await mqttService.stopHttpServer();
       await mqttService.disconnectWebSocket();
+      await mqttService.stopWebSocketServer();
     } catch (error) {
       console.error("Failed to stop network services before window close:", error);
     } finally {
@@ -2724,6 +2784,18 @@ function registerIpcHandlers() {
 
   ipcMain.handle("websocket:send", async (_event, payload) => {
     return mqttService.sendWebSocket(payload);
+  });
+
+  ipcMain.handle("websocket:start-server", async (_event, payload) => {
+    return mqttService.startWebSocketServer(payload);
+  });
+
+  ipcMain.handle("websocket:stop-server", async () => {
+    return mqttService.stopWebSocketServer();
+  });
+
+  ipcMain.handle("websocket:send-server", async (_event, payload) => {
+    return mqttService.sendWebSocketServer(payload);
   });
 
   ipcMain.handle("favorites:save", async (_event, favorites) => {

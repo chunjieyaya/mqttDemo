@@ -32,6 +32,8 @@ const state = {
   editingNetworkLogNoteIndex: null,
   editingNetworkFavoriteNoteIndex: null,
   webSocketConnected: false,
+  isWebSocketServerRunning: false,
+  webSocketServerClients: [],
   websocketTab: "history",
   websocketFavoritesSearch: "",
   editingWebSocketLogNoteIndex: null,
@@ -175,6 +177,13 @@ const elements = {
   websocketConnectButton: document.querySelector("#websocket-connect-button"),
   websocketFormatButton: document.querySelector("#websocket-format-button"),
   websocketStatusText: document.querySelector("#websocket-status-text"),
+  websocketServerBadge: document.querySelector("#websocket-server-badge"),
+  websocketServerPortInput: document.querySelector("#websocket-server-port-input"),
+  websocketServerToggleButton: document.querySelector("#websocket-server-toggle-button"),
+  websocketServerStatusText: document.querySelector("#websocket-server-status-text"),
+  websocketSendChannelSelect: document.querySelector("#websocket-send-channel-select"),
+  websocketServerTargetField: document.querySelector("#websocket-server-target-field"),
+  websocketServerTargetSelect: document.querySelector("#websocket-server-target-select"),
   websocketMessageTypeSelect: document.querySelector("#websocket-message-type-select"),
   websocketMessageInput: document.querySelector("#websocket-message-input"),
   websocketSendButton: document.querySelector("#websocket-send-button"),
@@ -387,8 +396,13 @@ function bindEvents() {
     showToast("TCP/UDP 日志已清空");
   });
   elements.websocketConnectButton.addEventListener("click", handleWebSocketConnectToggle);
+  elements.websocketServerToggleButton.addEventListener("click", handleWebSocketServerToggle);
   elements.websocketSendButton.addEventListener("click", handleWebSocketSend);
   elements.websocketFormatButton.addEventListener("click", handleWebSocketFormat);
+  elements.websocketSendChannelSelect.addEventListener("change", () => {
+    renderWebSocketSendTargets();
+    scheduleConfigSync();
+  });
   elements.websocketAddFavoriteButton.addEventListener("click", addCurrentWebSocketFavorite);
   elements.websocketLogList.addEventListener("click", handleWebSocketLogListClick);
   elements.websocketLogList.addEventListener("keydown", handleWebSocketLogListKeydown);
@@ -533,6 +547,7 @@ function bindEvents() {
     elements.udpServerPortInput,
     elements.httpServerPortInput,
     elements.websocketUrlInput,
+    elements.websocketServerPortInput,
   ].forEach((input) => {
     input.addEventListener("input", scheduleConfigSync);
   });
@@ -719,6 +734,8 @@ function applyState(nextState) {
   state.publishHistory = Array.isArray(nextState.publishHistory) ? nextState.publishHistory : [];
   state.favorites = Array.isArray(nextState.favorites) ? nextState.favorites : [];
   state.webSocketConnected = Boolean(nextState.webSocketConnected);
+  state.isWebSocketServerRunning = Boolean(nextState.isWebSocketServerRunning);
+  state.webSocketServerClients = Array.isArray(nextState.webSocketServerClients) ? nextState.webSocketServerClients : [];
   state.publishHistoryVisibleCount = Math.min(
     Math.max(state.publishHistoryVisibleCount, 10),
     Math.max(state.publishHistory.length, 10)
@@ -753,6 +770,7 @@ function applyState(nextState) {
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
   elements.httpServerPortInput.value = String(nextState.config?.httpServerListenPort || 8080);
   elements.websocketUrlInput.value = nextState.config?.websocketUrl || "ws://localhost:8080";
+  elements.websocketServerPortInput.value = String(nextState.config?.websocketServerListenPort || 8081);
   elements.websocketMessageTypeSelect.value = String(nextState.config?.websocketMessageType ?? 1);
   elements.networkMessageTypeSelect.value = String(nextState.config?.networkSendType ?? 1);
 }
@@ -1314,12 +1332,40 @@ function renderNetworkTabs() {
 
 function renderWebSocketState() {
   setStatusBadge(elements.websocketBadge, state.webSocketConnected, state.webSocketConnected ? "已连接" : "未连接");
+  setStatusBadge(elements.websocketServerBadge, state.isWebSocketServerRunning, state.isWebSocketServerRunning ? "运行中" : "未启动");
   elements.websocketLocalIpInput.value = state.localIp;
   elements.websocketConnectButton.textContent = state.webSocketConnected ? "断开连接" : "连接";
   elements.websocketConnectButton.className = state.webSocketConnected ? "ghost-button" : "primary-button";
+  elements.websocketServerToggleButton.textContent = state.isWebSocketServerRunning ? "停止服务端" : "启动服务端";
+  elements.websocketServerToggleButton.className = state.isWebSocketServerRunning ? "ghost-button" : "secondary-button";
   elements.websocketStatusText.textContent = state.webSocketConnected
     ? `已连接：${elements.websocketUrlInput.value || "ws://localhost:8080"}`
     : "WebSocket 未连接";
+  elements.websocketServerStatusText.textContent = state.isWebSocketServerRunning
+    ? `WebSocket 服务端已启动：ws://${state.localIp}:${elements.websocketServerPortInput.value || "8081"}，客户端 ${state.webSocketServerClients.length} 个`
+    : "WebSocket 服务端未启动";
+  renderWebSocketSendTargets();
+}
+
+function renderWebSocketSendTargets() {
+  const isServerChannel = elements.websocketSendChannelSelect.value === "server";
+  elements.websocketServerTargetField.hidden = !isServerChannel;
+
+  if (!isServerChannel) {
+    return;
+  }
+
+  const currentValue = elements.websocketServerTargetSelect.value;
+  const options = ['<option value="">全部客户端</option>']
+    .concat(state.webSocketServerClients.map((client) => {
+      const label = `${client.remoteAddress || "未知"}:${client.remotePort || ""}${client.path ? ` ${client.path}` : ""}`;
+      return `<option value="${escapeHtml(client.id)}">${escapeHtml(label)}</option>`;
+    }));
+  elements.websocketServerTargetSelect.innerHTML = options.join("");
+
+  if ([...elements.websocketServerTargetSelect.options].some((option) => option.value === currentValue)) {
+    elements.websocketServerTargetSelect.value = currentValue;
+  }
 }
 
 function renderWebSocketLogs() {
@@ -1336,7 +1382,7 @@ function renderWebSocketLogs() {
         hour12: false,
       });
       const topicColor = getTopicColor(item.topic);
-      const isSystem = item.topic === "WebSocket 系统";
+      const isSystem = item.topic === "WebSocket 系统" || item.topic === "WebSocket 服务端系统";
       const itemClass = isSystem ? "log-item system" : item.isSent ? "log-item sent" : "log-item";
       const direction = isSystem ? "状态" : item.isSent ? "发送" : "接收";
       const endpoint = item.clientId || "未知地址";
@@ -2693,14 +2739,18 @@ function addCurrentWebSocketFavorite() {
     return;
   }
 
+  const isServerChannel = elements.websocketSendChannelSelect.value === "server";
+  const serverTarget = isServerChannel ? elements.websocketServerTargetSelect.value : "";
+  const serverTargetText = serverTarget || "全部客户端";
   const item = {
     time: new Date().toISOString(),
-    topic: "WebSocket",
+    topic: isServerChannel ? "WebSocket 服务端" : "WebSocket",
     message,
     messageType: Number(elements.websocketMessageTypeSelect.value) || 0,
     isSent: true,
-    clientId: elements.websocketUrlInput.value.trim(),
-    clientIp: getWebSocketDisplayHost(elements.websocketUrlInput.value.trim()),
+    clientId: isServerChannel ? serverTargetText : elements.websocketUrlInput.value.trim(),
+    clientIp: isServerChannel ? getLocalWebSocketServerAddress() : getWebSocketDisplayHost(elements.websocketUrlInput.value.trim()),
+    websocketChannel: isServerChannel ? "server" : "client",
   };
 
   const existingIndex = state.favorites.findIndex((favorite) => isSameWebSocketFavorite(favorite, item));
@@ -2725,7 +2775,7 @@ function addCurrentWebSocketFavorite() {
 
 async function resendWebSocketLogItemByIndex(logIndex, button) {
   const logItem = state.websocketLogs[logIndex];
-  if (!logItem || logItem.topic === "WebSocket 系统") {
+  if (!logItem || isWebSocketSystemLog(logItem)) {
     showToast("日志已变化，请重新选择消息", true);
     return;
   }
@@ -2743,7 +2793,7 @@ async function resendWebSocketLogItemByIndex(logIndex, button) {
 
 function editWebSocketLogItemByIndex(logIndex) {
   const logItem = state.websocketLogs[logIndex];
-  if (!logItem || logItem.topic === "WebSocket 系统") {
+  if (!logItem || isWebSocketSystemLog(logItem)) {
     showToast("日志已变化，请重新选择消息", true);
     return;
   }
@@ -2754,7 +2804,7 @@ function editWebSocketLogItemByIndex(logIndex) {
 
 function editWebSocketLogNoteByIndex(logIndex) {
   const logItem = state.websocketLogs[logIndex];
-  if (!logItem || logItem.topic === "WebSocket 系统") {
+  if (!logItem || isWebSocketSystemLog(logItem)) {
     showToast("日志已变化，请重新选择", true);
     return;
   }
@@ -2766,7 +2816,7 @@ function editWebSocketLogNoteByIndex(logIndex) {
 
 async function saveWebSocketLogNoteByIndex(logIndex, forcedNote) {
   const logItem = state.websocketLogs[logIndex];
-  if (!logItem || logItem.topic === "WebSocket 系统") {
+  if (!logItem || isWebSocketSystemLog(logItem)) {
     showToast("日志已变化，请重新选择", true);
     return;
   }
@@ -2813,7 +2863,7 @@ function focusWebSocketLogNoteInput(logIndex) {
 
 function toggleWebSocketFavoriteByIndex(logIndex) {
   const logItem = state.websocketLogs[logIndex];
-  if (!logItem || logItem.topic === "WebSocket 系统") {
+  if (!logItem || isWebSocketSystemLog(logItem)) {
     showToast("当前日志不支持收藏", true);
     return;
   }
@@ -2945,6 +2995,15 @@ function syncWebSocketLogNoteFromFavorite(favoriteItem) {
 }
 
 async function sendWebSocketItem(item) {
+  if (getWebSocketChannelFromItem(item) === "server") {
+    await window.mqttApi.sendWebSocketServer({
+      clientId: getWebSocketServerTargetFromItem(item),
+      messageType: Number(item.messageType) || 0,
+      message: item.message ?? "",
+    });
+    return;
+  }
+
   await window.mqttApi.sendWebSocket({
     messageType: Number(item.messageType) || 0,
     message: item.message ?? "",
@@ -2952,7 +3011,13 @@ async function sendWebSocketItem(item) {
 }
 
 function fillWebSocketFormFromItem(item) {
-  if (item.clientId || item.url) {
+  const channel = getWebSocketChannelFromItem(item);
+  elements.websocketSendChannelSelect.value = channel;
+
+  if (channel === "server") {
+    renderWebSocketSendTargets();
+    elements.websocketServerTargetSelect.value = getWebSocketServerTargetFromItem(item);
+  } else if (item.clientId || item.url) {
     elements.websocketUrlInput.value = String(item.clientId || item.url || "");
   }
 
@@ -3225,15 +3290,44 @@ async function handleWebSocketConnectToggle() {
 async function handleWebSocketSend() {
   try {
     elements.websocketSendButton.disabled = true;
-    await window.mqttApi.sendWebSocket({
-      messageType: Number(elements.websocketMessageTypeSelect.value),
-      message: elements.websocketMessageInput.value,
-    });
+    if (elements.websocketSendChannelSelect.value === "server") {
+      await window.mqttApi.sendWebSocketServer({
+        clientId: elements.websocketServerTargetSelect.value,
+        messageType: Number(elements.websocketMessageTypeSelect.value),
+        message: elements.websocketMessageInput.value,
+      });
+    } else {
+      await window.mqttApi.sendWebSocket({
+        messageType: Number(elements.websocketMessageTypeSelect.value),
+        message: elements.websocketMessageInput.value,
+      });
+    }
     showToast("WebSocket 消息已发送");
   } catch (error) {
     showToast(error.message || "WebSocket 发送失败", true);
   } finally {
     elements.websocketSendButton.disabled = false;
+  }
+}
+
+async function handleWebSocketServerToggle() {
+  try {
+    elements.websocketServerToggleButton.disabled = true;
+
+    if (state.isWebSocketServerRunning) {
+      await window.mqttApi.stopWebSocketServer();
+      showToast("WebSocket 服务端已停止");
+      return;
+    }
+
+    await window.mqttApi.startWebSocketServer({
+      port: getPortValue(elements.websocketServerPortInput, 8081),
+    });
+    showToast("WebSocket 服务端已启动");
+  } catch (error) {
+    showToast(error.message || "WebSocket 服务端操作失败", true);
+  } finally {
+    elements.websocketServerToggleButton.disabled = false;
   }
 }
 
@@ -3571,6 +3665,7 @@ function getConnectionPayload() {
     udpServerListenPort: Number(elements.udpServerPortInput.value) || 9000,
     httpServerListenPort: Number(elements.httpServerPortInput.value) || 8080,
     websocketUrl: elements.websocketUrlInput.value.trim(),
+    websocketServerListenPort: Number(elements.websocketServerPortInput.value) || 8081,
     websocketMessageType: Number(elements.websocketMessageTypeSelect.value),
     networkSendType: Number(elements.networkMessageTypeSelect.value) || 1,
     subscriptions: [...state.subscriptions],
@@ -3634,7 +3729,7 @@ function normalizeNetworkLog(item) {
 }
 
 function isWebSocketLog(item) {
-  return ["WebSocket", "WebSocket 系统"].includes(String(item?.topic || ""));
+  return ["WebSocket", "WebSocket 系统", "WebSocket 服务端", "WebSocket 服务端系统"].includes(String(item?.topic || ""));
 }
 
 function normalizeWebSocketLog(item) {
@@ -3706,6 +3801,7 @@ function isSameWebSocketFavorite(favorite, item) {
 
   return isWebSocketFavoriteItem(favorite)
     && favoriteIsSent === Boolean(item.isSent)
+    && getWebSocketChannelFromItem(favorite) === getWebSocketChannelFromItem(item)
     && String(favorite.clientId || favorite.url || "") === String(item.clientId || item.url || "")
     && Number(favorite.messageType) === Number(item.messageType)
     && String(favorite.message ?? "") === String(item.message ?? "");
@@ -3730,12 +3826,13 @@ function createWebSocketFavoriteItem(item) {
   return {
     source: "websocket",
     time: item.time || new Date().toISOString(),
-    topic: "WebSocket",
+    topic: getWebSocketChannelFromItem(item) === "server" ? "WebSocket 服务端" : "WebSocket",
     message: String(item.message ?? ""),
     messageType: Number(item.messageType) || 0,
     isSent: Boolean(item.isSent),
     clientId: String(item.clientId || item.url || elements.websocketUrlInput.value.trim()),
     clientIp: String(item.clientIp || getWebSocketDisplayHost(item.clientId || elements.websocketUrlInput.value.trim())),
+    websocketChannel: getWebSocketChannelFromItem(item),
     note: String(item.note || "").trim(),
     createdAt: Date.now(),
   };
@@ -3763,6 +3860,31 @@ function getWebSocketDisplayHost(url) {
   } catch {
     return "未知";
   }
+}
+
+function isWebSocketSystemLog(item) {
+  return item?.topic === "WebSocket 系统" || item?.topic === "WebSocket 服务端系统";
+}
+
+function getWebSocketChannelFromItem(item) {
+  if (item?.websocketChannel === "server" || item?.topic === "WebSocket 服务端") {
+    return "server";
+  }
+
+  return "client";
+}
+
+function getWebSocketServerTargetFromItem(item) {
+  const clientId = String(item?.clientId || "").trim();
+  if (!clientId || clientId.startsWith("广播 ") || clientId === "全部客户端") {
+    return "";
+  }
+
+  return clientId;
+}
+
+function getLocalWebSocketServerAddress() {
+  return `${state.localIp}:${elements.websocketServerPortInput.value || "8081"}`;
 }
 
 function getTopicColor(topic) {

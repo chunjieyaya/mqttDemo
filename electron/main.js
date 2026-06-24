@@ -46,6 +46,7 @@ const TCP_BATCH_CONNECT_TIMEOUT = 1800;
 const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
 
 class MqttService {
+  // 初始化所有网络连接状态、缓存数据和窗口引用。
   constructor() {
     this.client = null;
     this.isConnected = false;
@@ -83,10 +84,12 @@ class MqttService {
     this.activeLanScan = null;
   }
 
+  // 绑定主窗口引用，后续通过它向渲染进程推送状态和日志。
   setMainWindow(mainWindow) {
     this.mainWindow = mainWindow;
   }
 
+  // 从本地配置文件读取连接参数，缺失或失败时回退到默认配置。
   async loadConfig() {
     try {
       const content = await fsPromises.readFile(this.getConfigPath(), "utf8");
@@ -104,11 +107,13 @@ class MqttService {
     }
   }
 
+  // 将当前配置持久化到启动目录，方便下次打开自动恢复。
   async saveConfig() {
     const payload = JSON.stringify(this.config, null, 2);
     await fsPromises.writeFile(this.getConfigPath(), payload, "utf8");
   }
 
+  // 读取 MQTT 历史发布记录，并统一清洗成当前版本的数据结构。
   async loadPublishHistory() {
     try {
       const content = await fsPromises.readFile(this.getPublishHistoryPath(), "utf8");
@@ -123,6 +128,7 @@ class MqttService {
     }
   }
 
+  // 读取上次局域网扫描结果，用于界面展示和新设备标记。
   async loadLanScanHistory() {
     try {
       const content = await fsPromises.readFile(this.getLanScanHistoryPath(), "utf8");
@@ -144,16 +150,19 @@ class MqttService {
     }
   }
 
+  // 保存最近的 MQTT 发布历史，避免历史文件无限增长。
   async savePublishHistory() {
     const payload = JSON.stringify(this.publishHistory.slice(0, MAX_PUBLISH_HISTORY), null, 2);
     await fsPromises.writeFile(this.getPublishHistoryPath(), payload, "utf8");
   }
 
+  // 保存局域网扫描缓存，供下次启动后继续展示。
   async saveLanScanHistory() {
     const payload = JSON.stringify(this.lanScanState, null, 2);
     await fsPromises.writeFile(this.getLanScanHistoryPath(), payload, "utf8");
   }
 
+  // 读取用户收藏的消息模板和网络调试记录。
   async loadFavorites() {
     try {
       const content = await fsPromises.readFile(this.getFavoritesPath(), "utf8");
@@ -167,11 +176,13 @@ class MqttService {
     }
   }
 
+  // 保存收藏列表，供 MQTT/TCP/UDP/WebSocket 工具复用。
   async saveFavorites() {
     const payload = JSON.stringify(this.favorites, null, 2);
     await fsPromises.writeFile(this.getFavoritesPath(), payload, "utf8");
   }
 
+  // 规范化历史发布记录，过滤无效项并限制最大数量。
   normalizePublishHistory(history) {
     if (!Array.isArray(history)) {
       return [];
@@ -191,6 +202,7 @@ class MqttService {
       .slice(0, MAX_PUBLISH_HISTORY);
   }
 
+  // 合并并校验局部配置更新，然后持久化并通知前端刷新。
   async updateConfig(partialConfig) {
     this.config = {
       ...this.config,
@@ -220,6 +232,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 计算配置文件路径，兼容开发环境、安装版和 portable 版本。
   getConfigPath() {
     // 打包后 __dirname 会指向应用资源目录，不适合作为可写配置目录。
     // portable 包运行时，process.execPath 会落到临时解压目录，需要优先使用启动器注入的原始目录。
@@ -231,18 +244,22 @@ class MqttService {
     return path.join(startupDir, "mqttconfig.json");
   }
 
+  // 获取 MQTT 发布历史文件路径。
   getPublishHistoryPath() {
     return path.join(path.dirname(this.getConfigPath()), "mqttpublishhistory.json");
   }
 
+  // 获取局域网扫描历史文件路径。
   getLanScanHistoryPath() {
     return path.join(path.dirname(this.getConfigPath()), LAN_SCAN_CACHE_FILE);
   }
 
+  // 获取收藏文件路径。
   getFavoritesPath() {
     return path.join(path.dirname(this.getConfigPath()), "mqttfavorites.json");
   }
 
+  // 汇总当前完整应用状态，作为前端渲染的单一状态快照。
   getState() {
     return {
       config: {
@@ -274,6 +291,7 @@ class MqttService {
     };
   }
 
+  // 生成 MQTT 服务端客户端快照列表，并按客户端 ID 排序。
   getServerClientSnapshots() {
     return [...this.serverClients.values()]
       .map((item) => ({
@@ -283,6 +301,7 @@ class MqttService {
       .sort((left, right) => left.id.localeCompare(right.id, "zh-CN"));
   }
 
+  // 生成 TCP 服务端客户端快照列表，并补充连接时长。
   getTcpServerClientSnapshots() {
     return [...this.tcpServerClients.values()]
       .map((item) => ({
@@ -292,6 +311,7 @@ class MqttService {
       .sort((left, right) => left.id.localeCompare(right.id, "zh-CN"));
   }
 
+  // 生成 WebSocket 服务端客户端快照列表，并补充连接时长。
   getWebSocketServerClientSnapshots() {
     return [...this.webSocketServerClients.values()]
       .map((item) => ({
@@ -301,6 +321,7 @@ class MqttService {
       .sort((left, right) => left.id.localeCompare(right.id, "zh-CN"));
   }
 
+  // 从 Aedes 客户端对象中提取可展示的 MQTT 客户端连接信息。
   createServerClientSnapshot(client) {
     const subscriptions = client?.subscriptions && typeof client.subscriptions === "object"
       ? Object.entries(client.subscriptions).map(([topic, subscription]) => ({
@@ -323,6 +344,7 @@ class MqttService {
     };
   }
 
+  // 刷新指定 MQTT 客户端的订阅信息，同时保留原始连接时间。
   refreshServerClientSnapshot(client) {
     const clientId = String(client?.id || "");
     if (!clientId || !this.serverClients.has(clientId)) {
@@ -338,10 +360,12 @@ class MqttService {
     this.emitState();
   }
 
+  // 向渲染进程广播最新状态。
   emitState() {
     this.sendToRenderer("mqtt:state", this.getState());
   }
 
+  // 安全地向渲染进程发送 IPC 消息，窗口不存在时直接忽略。
   sendToRenderer(channel, payload) {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) {
       return;
@@ -349,6 +373,7 @@ class MqttService {
     this.mainWindow.webContents.send(channel, payload);
   }
 
+  // 以统一日志格式推送系统日志。
   pushSystemLog(message) {
     this.pushLog({
       topic: "系统",
@@ -359,6 +384,7 @@ class MqttService {
     });
   }
 
+  // 推送一条协议日志到前端，并返回标准化后的日志对象。
   pushLog({ topic, message, isSent, messageType = 0, clientId = "", clientIp = "" }) {
     const logItem = {
       time: new Date().toISOString(),
@@ -374,6 +400,7 @@ class MqttService {
     return logItem;
   }
 
+  // 将已发送的 MQTT 消息加入历史记录，保存失败只记录日志。
   async addPublishHistory(item) {
     this.publishHistory = this.normalizePublishHistory([item, ...this.publishHistory]);
     try {
@@ -385,6 +412,7 @@ class MqttService {
     }
   }
 
+  // 作为 MQTT 客户端连接远端 Broker，并在连接后恢复订阅。
   async connect(connectionConfig) {
     if (this.isConnected) {
       await this.disconnect();
@@ -487,6 +515,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 主动断开 MQTT 客户端连接，并同步前端状态。
   async disconnect() {
     if (!this.client) {
       this.isConnected = false;
@@ -508,11 +537,13 @@ class MqttService {
     return this.getState();
   }
 
+  // 连接成功后批量订阅配置中保存的全部主题。
   async subscribeAll() {
     const tasks = this.config.subscriptions.map((topic) => this.subscribeTopic(topic, false));
     await Promise.all(tasks);
   }
 
+  // 添加订阅主题，已连接时立即向 Broker 发起订阅。
   async addSubscription(topic) {
     const normalizedTopic = String(topic || "").trim();
     if (!normalizedTopic) {
@@ -532,6 +563,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 移除订阅主题，已连接时同步向 Broker 取消订阅。
   async removeSubscription(topic) {
     const normalizedTopic = String(topic || "").trim();
     if (!normalizedTopic) {
@@ -558,6 +590,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 执行单个 MQTT 主题订阅，按需输出订阅成功日志。
   async subscribeTopic(topic, emitLog) {
     if (!this.client || !this.isConnected) {
       return;
@@ -577,6 +610,7 @@ class MqttService {
     });
   }
 
+  // 发布 MQTT 消息，支持文本、Base64 和十六进制等载荷格式。
   async publish(payload) {
     if (!this.client || !this.isConnected) {
       throw new Error("请先连接到 MQTT 服务器");
@@ -613,6 +647,7 @@ class MqttService {
     await this.addPublishHistory(logItem);
   }
 
+  // 启动本地 MQTT Broker，并维护接入客户端、订阅和发布日志。
   async startServer(serverConfig) {
     const listenPort = Number(serverConfig?.serverListenPort ?? this.config.serverListenPort) || 1883;
     await this.updateConfig({
@@ -732,6 +767,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 停止本地 MQTT Broker，并主动销毁现有 socket 防止端口残留。
   async stopServer() {
     const currentServer = this.brokerServer;
     const currentBroker = this.broker;
@@ -770,6 +806,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 建立 TCP 客户端长连接，并监听服务端返回数据。
   async connectTcpClient(config) {
     if (this.tcpClientConnected || this.tcpClient) {
       await this.disconnectTcpClient();
@@ -866,6 +903,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 主动关闭 TCP 客户端连接。
   async disconnectTcpClient() {
     const socket = this.tcpClient;
     this.tcpClient = null;
@@ -881,6 +919,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 通过 TCP 客户端发送数据；填写 IP 段时使用短连接批量发送。
   async sendTcpClient(payload) {
     const ipRange = String(payload?.ipRange || "").trim();
     if (ipRange) {
@@ -928,6 +967,7 @@ class MqttService {
     return { sent: 1, total: 1, failed: 0 };
   }
 
+  // 启动 TCP 服务端，记录客户端连接并接收上行数据。
   async startTcpServer(config) {
     const listenPort = Number(config?.port ?? this.config.tcpServerListenPort) || 9000;
 
@@ -1008,6 +1048,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 停止 TCP 服务端，并销毁所有已接入客户端连接。
   async stopTcpServer() {
     const server = this.tcpServer;
     const sockets = this.tcpServerSockets;
@@ -1033,6 +1074,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 通过 TCP 服务端向指定客户端或全部客户端发送数据。
   async sendTcpServer(payload) {
     if (!this.isTcpServerRunning) {
       throw new Error("请先启动 TCP 服务端");
@@ -1064,6 +1106,7 @@ class MqttService {
     return { sent: targets.length, total: targets.length, failed: 0 };
   }
 
+  // 打开 UDP 客户端 socket，可指定本地端口用于收发数据。
   async openUdpClient(config) {
     if (this.udpClient) {
       await this.closeUdpClient();
@@ -1113,6 +1156,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 关闭 UDP 客户端 socket。
   async closeUdpClient() {
     const socket = this.udpClient;
     this.udpClient = null;
@@ -1127,6 +1171,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 通过 UDP 客户端发送数据，支持单地址和 IP 段批量投递。
   async sendUdpClient(payload) {
     if (!this.udpClient || !this.udpClientReady) {
       throw new Error("请先打开 UDP 客户端");
@@ -1171,6 +1216,7 @@ class MqttService {
     return { sent: 1, total: 1, failed: 0 };
   }
 
+  // 启动 UDP 服务端并监听指定端口的数据包。
   async startUdpServer(config) {
     const listenPort = Number(config?.port ?? this.config.udpServerListenPort) || 9000;
 
@@ -1216,6 +1262,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 停止 UDP 服务端并释放监听端口。
   async stopUdpServer() {
     const socket = this.udpServer;
     this.udpServer = null;
@@ -1230,6 +1277,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 通过 UDP 服务端 socket 向指定目标地址发送数据。
   async sendUdpServer(payload) {
     if (!this.udpServer || !this.isUdpServerRunning) {
       throw new Error("请先启动 UDP 服务端");
@@ -1257,6 +1305,7 @@ class MqttService {
     return { sent: 1, total: 1, failed: 0 };
   }
 
+  // 对单个主机或 IP 段执行 Ping 检测，并把结果写入网络日志。
   async pingNetworkTargets(payload) {
     const source = String(payload?.source || "TCP 客户端");
     const ipRange = String(payload?.ipRange || "").trim();
@@ -1320,6 +1369,7 @@ class MqttService {
     };
   }
 
+  // 推送 WebSocket 客户端系统日志。
   pushWebSocketLog(message) {
     this.pushLog({
       topic: "WebSocket 系统",
@@ -1330,6 +1380,7 @@ class MqttService {
     });
   }
 
+  // 推送 WebSocket 服务端系统日志。
   pushWebSocketServerLog(message) {
     this.pushLog({
       topic: "WebSocket 服务端系统",
@@ -1340,6 +1391,7 @@ class MqttService {
     });
   }
 
+  // 作为 WebSocket 客户端连接远端 ws/wss 服务。
   async connectWebSocket(payload) {
     if (this.webSocketClient || this.webSocketConnected) {
       await this.disconnectWebSocket();
@@ -1439,6 +1491,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 主动断开 WebSocket 客户端连接。
   async disconnectWebSocket() {
     const socket = this.webSocketClient;
     this.webSocketClient = null;
@@ -1456,6 +1509,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 通过 WebSocket 客户端发送消息。
   async sendWebSocket(payload) {
     if (!this.webSocketClient || !this.webSocketConnected || this.webSocketClient.readyState !== WebSocket.OPEN) {
       throw new Error("请先连接 WebSocket 服务");
@@ -1487,6 +1541,7 @@ class MqttService {
     return { sent: 1, total: 1, failed: 0 };
   }
 
+  // 启动本地 WebSocket 服务端，并维护接入客户端列表。
   async startWebSocketServer(payload) {
     const listenPort = Number(payload?.port ?? this.config.websocketServerListenPort) || 8081;
     if (listenPort < 1 || listenPort > 65535) {
@@ -1583,6 +1638,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 停止 WebSocket 服务端并关闭所有客户端连接。
   async stopWebSocketServer() {
     const server = this.webSocketServer;
     this.webSocketServer = null;
@@ -1599,6 +1655,7 @@ class MqttService {
     return this.getState();
   }
 
+  // 通过 WebSocket 服务端向指定客户端或全部客户端发送消息。
   async sendWebSocketServer(payload) {
     if (!this.webSocketServer || !this.isWebSocketServerRunning) {
       throw new Error("请先启动 WebSocket 服务端");
@@ -1636,6 +1693,7 @@ class MqttService {
     return { sent: targets.length, total: targets.length, failed: 0 };
   }
 
+  // 检测指定 IP 的 TCP 端口是否开放，用于局域网端口扫描。
   async checkPortOpen(ip, port) {
     return new Promise((resolve) => {
       const timeout = 300; // 减少超时时间，加快扫描速度
@@ -1666,6 +1724,7 @@ class MqttService {
     });
   }
 
+  // 扫描指定 IP 段的局域网设备，并推送进度和最终结果。
   async scanLan(ipRange) {
     if (this.activeLanScan) {
       throw new Error("局域网扫描正在进行中");
@@ -1740,6 +1799,7 @@ class MqttService {
   }
 }
 
+// 按消息类型把前端输入转换为 Buffer，统一供 MQTT/TCP/UDP/WebSocket 使用。
 function convertToPayload(content, messageType) {
   if (messageType === 3) {
     const normalized = content.replace(/\s+/g, "");
@@ -1760,6 +1820,7 @@ function convertToPayload(content, messageType) {
   return Buffer.from(content, "utf8");
 }
 
+// 校验 WebSocket 地址格式，确保只接受 ws:// 或 wss://。
 function validateWebSocketUrl(url) {
   if (!url) {
     throw new Error("请输入 WebSocket 地址");
@@ -1777,6 +1838,7 @@ function validateWebSocketUrl(url) {
   }
 }
 
+// 从 WebSocket URL 中提取主机信息，日志展示失败时返回兜底值。
 function getWebSocketHost(url) {
   try {
     return new URL(url).host || "未知";
@@ -1785,12 +1847,14 @@ function getWebSocketHost(url) {
   }
 }
 
+// 根据 WebSocket 请求连接信息生成服务端客户端 ID。
 function createWebSocketServerClientId(request) {
   const address = normalizeIpAddress(request?.socket?.remoteAddress || "");
   const port = request?.socket?.remotePort || "";
   return `${address || "unknown"}:${port || "0"}`;
 }
 
+// 将 ws 库可能返回的多种消息类型统一转换为 Buffer。
 function normalizeWebSocketData(data) {
   if (Buffer.isBuffer(data)) {
     return data;
@@ -1807,6 +1871,7 @@ function normalizeWebSocketData(data) {
   return Buffer.from(String(data ?? ""), "utf8");
 }
 
+// 发送原始 WebSocket 数据，并把回调结果封装成 Promise。
 function sendWebSocketRaw(socket, payload) {
   return new Promise((resolve, reject) => {
     socket.send(payload, (error) => {
@@ -1819,6 +1884,7 @@ function sendWebSocketRaw(socket, payload) {
   });
 }
 
+// 关闭 WebSocket 客户端连接，兼容正常关闭和超时终止。
 function closeWebSocket(socket) {
   return new Promise((resolve) => {
     if (socket.readyState === WebSocket.CLOSED) {
@@ -1849,6 +1915,7 @@ function closeWebSocket(socket) {
   });
 }
 
+// 关闭 WebSocket 服务端及其全部客户端连接。
 function closeWebSocketServer(server) {
   return new Promise((resolve) => {
     let settled = false;
@@ -1890,6 +1957,7 @@ function closeWebSocketServer(server) {
   });
 }
 
+// 将收到的二进制数据按 UTF-8 展示，解码失败时回退到十六进制。
 function formatReceivedPayload(buffer) {
   if (!Buffer.isBuffer(buffer)) {
     return String(buffer ?? "");
@@ -1898,10 +1966,12 @@ function formatReceivedPayload(buffer) {
   return buffer.toString("utf8");
 }
 
+// 根据 TCP socket 的远端地址和端口生成客户端 ID。
 function createTcpClientId(socket) {
   return `${normalizeIpAddress(socket.remoteAddress || "")}:${socket.remotePort || ""}`;
 }
 
+// 向 TCP socket 写入数据，并等待 drain 或错误结果。
 function writeTcpSocket(socket, buffer) {
   return new Promise((resolve, reject) => {
     socket.write(buffer, (error) => {
@@ -1914,6 +1984,7 @@ function writeTcpSocket(socket, buffer) {
   });
 }
 
+// 建立一次性 TCP 连接发送数据，适用于 IP 段批量短连接发送。
 function writeTcpOneShot(host, port, buffer) {
   return new Promise((resolve, reject) => {
     const socket = new net.Socket();
@@ -1949,6 +2020,7 @@ function writeTcpOneShot(host, port, buffer) {
   });
 }
 
+// 批量向多个 TCP 目标发送数据，并统计成功失败数量。
 async function sendTcpBatch(targets, port, buffer) {
   const failures = [];
   await runConcurrent(targets, NETWORK_BATCH_SEND_CONCURRENCY, async (host) => {
@@ -1967,6 +2039,7 @@ async function sendTcpBatch(targets, port, buffer) {
   };
 }
 
+// 封装 TCP socket 关闭流程，避免 close 回调长时间不返回。
 function closeTcpSocket(socket) {
   return new Promise((resolve) => {
     if (socket.destroyed) {
@@ -1987,6 +2060,7 @@ function closeTcpSocket(socket) {
   });
 }
 
+// 绑定 UDP socket 到指定端口，端口为 0 时由系统随机分配。
 function bindUdpSocket(socket, port) {
   return new Promise((resolve, reject) => {
     const handleError = (error) => {
@@ -2005,6 +2079,7 @@ function bindUdpSocket(socket, port) {
   });
 }
 
+// 发送 UDP 数据包，并把回调结果封装成 Promise。
 function sendUdpMessage(socket, buffer, port, host) {
   return new Promise((resolve, reject) => {
     socket.send(buffer, port, host, (error) => {
@@ -2017,6 +2092,7 @@ function sendUdpMessage(socket, buffer, port, host) {
   });
 }
 
+// 批量向多个 UDP 目标发送数据，并统计成功失败数量。
 async function sendUdpBatch(socket, targets, port, buffer) {
   const failures = [];
   await runConcurrent(targets, NETWORK_BATCH_SEND_CONCURRENCY, async (host) => {
@@ -2035,6 +2111,7 @@ async function sendUdpBatch(socket, targets, port, buffer) {
   };
 }
 
+// 关闭 UDP socket，并等待 close 事件完成。
 function closeUdpSocket(socket) {
   return new Promise((resolve) => {
     try {
@@ -2046,6 +2123,7 @@ function closeUdpSocket(socket) {
   });
 }
 
+// 清洗局域网扫描设备列表，保证字段类型和排序稳定。
 function normalizeLanScanDevices(devices) {
   if (!Array.isArray(devices)) {
     return [];
@@ -2064,16 +2142,19 @@ function normalizeLanScanDevices(devices) {
     .filter((item) => item.ip));
 }
 
+// 规范化网络目标模式，未知值统一回退到单地址模式。
 function normalizeNetworkTargetMode(value) {
   return value === "range" ? "range" : "single";
 }
 
+// 规范化消息类型，非法类型回退到指定默认值。
 function normalizeMessageType(value, fallback = 0) {
   const type = Number(value);
   // 消息类型 0 代表 UTF-8 文本，不能用 `|| fallback`，否则会被误判为空值。
   return Number.isInteger(type) && type >= 0 && type <= 4 ? type : fallback;
 }
 
+// 展开 IP 段表达式，支持完整终止 IP 或最后一段数字写法。
 function expandIpRange(input) {
   const text = String(input || "").trim();
   const match = text.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(?:(\d{1,3}(?:\.\d{1,3}){3})|(\d{1,3}))$/);
@@ -2098,6 +2179,7 @@ function expandIpRange(input) {
   return Array.from({ length: count }, (_, index) => numberToIpv4(start + index));
 }
 
+// 将 IPv4 字符串转换为无符号整数，便于范围计算和排序。
 function ipv4ToNumber(ip) {
   const parts = String(ip).split(".").map((part) => Number.parseInt(part, 10));
   if (parts.length !== 4 || parts.some((part) => Number.isNaN(part) || part < 0 || part > 255)) {
@@ -2107,6 +2189,7 @@ function ipv4ToNumber(ip) {
   return parts.reduce((total, part) => (total << 8) + part, 0) >>> 0;
 }
 
+// 将无符号整数转换回 IPv4 字符串。
 function numberToIpv4(value) {
   return [
     (value >>> 24) & 255,
@@ -2116,6 +2199,7 @@ function numberToIpv4(value) {
   ].join(".");
 }
 
+// 按固定并发数执行异步任务，避免批量网络操作打满资源。
 async function runConcurrent(items, limit, worker) {
   let nextIndex = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -2129,6 +2213,7 @@ async function runConcurrent(items, limit, worker) {
   await Promise.all(workers);
 }
 
+// 扫描单个局域网主机，尝试获取主机名、MAC 和设备类型。
 async function scanLanHost(ip) {
   const localEntry = getLocalIPv4Entry(ip);
   if (localEntry) {
@@ -2161,6 +2246,7 @@ async function scanLanHost(ip) {
   };
 }
 
+// 对目标主机发起一次 Ping，用于触发 ARP 记录。
 async function pingHost(ip) {
   const args = process.platform === "win32"
     ? ["-n", "1", "-w", "450", ip]
@@ -2173,6 +2259,7 @@ async function pingHost(ip) {
   }
 }
 
+// 检测目标主机是否可 Ping 通，并尽量解析延迟。
 async function pingHostReachable(ip) {
   const args = process.platform === "win32"
     ? ["-n", "1", "-w", "900", ip]
@@ -2194,6 +2281,7 @@ async function pingHostReachable(ip) {
   }
 }
 
+// 从不同语言的 ping 输出中解析延迟毫秒数。
 function parsePingLatencyMs(output) {
   const text = String(output || "");
   const patterns = [
@@ -2218,6 +2306,7 @@ function parsePingLatencyMs(output) {
   return null;
 }
 
+// 格式化 Ping 延迟，解析失败时显示未知。
 function formatPingLatency(latencyMs) {
   if (latencyMs === null || latencyMs === undefined) {
     return "未知";
@@ -2231,6 +2320,7 @@ function formatPingLatency(latencyMs) {
   return `${value} ms`;
 }
 
+// 从系统 ARP 表中读取指定 IP 对应的 MAC 地址。
 async function getArpMac(ip) {
   try {
     const { stdout } = await execFileAsync("arp", ["-a", ip], 1200);
@@ -2241,6 +2331,7 @@ async function getArpMac(ip) {
   }
 }
 
+// 通过反向 DNS 查询主机名，失败时返回空字符串。
 async function reverseLookupHostname(ip) {
   try {
     const names = await dns.reverse(ip);
@@ -2250,6 +2341,7 @@ async function reverseLookupHostname(ip) {
   }
 }
 
+// 执行外部命令并按 Buffer 读取输出，避免系统编码差异直接报错。
 function execFileAsync(command, args, timeout) {
   return new Promise((resolve, reject) => {
     execFile(command, args, { timeout, windowsHide: true, encoding: "buffer" }, (error, stdout, stderr) => {
@@ -2268,6 +2360,7 @@ function execFileAsync(command, args, timeout) {
   });
 }
 
+// 解码命令输出；当前解析目标以 ASCII 为主，使用 UTF-8 兜底。
 function decodeCommandOutput(buffer) {
   if (!buffer) {
     return "";
@@ -2277,6 +2370,7 @@ function decodeCommandOutput(buffer) {
   return buffer.toString("utf8");
 }
 
+// 根据主机名、MAC 和 IP 粗略推断局域网设备类型。
 function guessLanDeviceType(hostname, mac, ip) {
   const text = `${hostname || ""} ${mac || ""} ${ip || ""}`.toLowerCase();
   if (/(printer|print|hp|canon|epson|brother|laserjet|deskjet)/.test(text)) {
@@ -2300,6 +2394,7 @@ function guessLanDeviceType(hostname, mac, ip) {
   return "未知设备";
 }
 
+// 按 IP 地址从小到大排序局域网扫描结果。
 function sortLanScanDevices(devices) {
   return [...devices].sort((left, right) => {
     const leftIp = ipv4ToNumber(left.ip) ?? 0;
@@ -2308,11 +2403,13 @@ function sortLanScanDevices(devices) {
   });
 }
 
+// 获取优先级最高的本机 IPv4 地址。
 function getLocalIPv4() {
   const entries = getLocalIPv4Entries();
   return entries[0]?.address || "未找到";
 }
 
+// 查找指定 IP 是否属于本机网卡地址。
 function getLocalIPv4Entry(ip) {
   const targetIp = String(ip || "").trim();
   if (!targetIp) {
@@ -2322,6 +2419,7 @@ function getLocalIPv4Entry(ip) {
   return getLocalIPv4Entries().find((entry) => entry.address === targetIp) || null;
 }
 
+// 枚举本机所有非内网 IPv4 地址，并按可用性排序。
 function getLocalIPv4Entries() {
   const interfaces = os.networkInterfaces();
   const localEntries = [];
@@ -2338,10 +2436,12 @@ function getLocalIPv4Entries() {
   return localEntries.sort(compareLocalIPv4Entries);
 }
 
+// 比较两个本机 IPv4 地址的优先级。
 function compareLocalIPv4Entries(left, right) {
   return getLocalIPv4Priority(left.address) - getLocalIPv4Priority(right.address);
 }
 
+// 计算本机 IPv4 地址优先级，私有地址优先于链路本地地址。
 function getLocalIPv4Priority(address) {
   const value = String(address || "");
   if (value.startsWith("169.254.")) {
@@ -2356,6 +2456,7 @@ function getLocalIPv4Priority(address) {
   return 20;
 }
 
+// 规范化 MAC 地址格式，过滤无效的全零地址。
 function normalizeMacAddress(mac) {
   const value = String(mac || "").trim();
   if (!value || value === "00:00:00:00:00:00") {
@@ -2365,6 +2466,7 @@ function normalizeMacAddress(mac) {
   return value.replaceAll("-", ":").toUpperCase();
 }
 
+// 规范化远端 IP 展示，处理 IPv6 栈下的 IPv4 映射地址。
 function normalizeIpAddress(address) {
   const value = String(address || "").trim();
   if (!value) {
@@ -2379,6 +2481,7 @@ function normalizeIpAddress(address) {
   return value;
 }
 
+// 获取应用窗口和托盘使用的图标路径。
 function getAppIconPath() {
   // 打包图标统一使用 build-assets/app-icon.ico。
   // 之前窗口图标指向 app.ico，但 package.json 的 files 没有把 app.ico 打进 asar，
@@ -2389,6 +2492,7 @@ function getAppIconPath() {
 const mqttService = new MqttService();
 let appTray = null;
 
+// 从后台唤醒已有主窗口，并置前聚焦。
 function showMainWindowFromBackground() {
   const mainWindow = mqttService.mainWindow;
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -2403,6 +2507,7 @@ function showMainWindowFromBackground() {
   mainWindow.focus();
 }
 
+// 创建系统托盘菜单，提供唤醒、主题色、关于和退出入口。
 function createTray() {
   const iconPath = getAppIconPath();
   appTray = new Tray(iconPath);
@@ -2453,6 +2558,7 @@ function createTray() {
   });
 }
 
+// 生成启动 loading 窗口的内联 HTML。
 function getLoadingHtml() {
   return `
 <!DOCTYPE html>
@@ -2547,6 +2653,7 @@ function getLoadingHtml() {
 </html>`;
 }
 
+// 创建无边框 loading 窗口，等待主窗口首屏初始化完成。
 function createLoadingWindow() {
   const loadingWindow = new BrowserWindow({
     width: 420,
@@ -2582,6 +2689,7 @@ function createLoadingWindow() {
   return loadingWindow;
 }
 
+// 创建主窗口，配置预加载脚本、窗口关闭清理和页面加载流程。
 function createMainWindow() {
   let canCloseAfterServerStopped = false;
   const loadingWindow = createLoadingWindow();
@@ -2691,6 +2799,7 @@ function createMainWindow() {
   }
 }
 
+// 注册渲染进程可调用的 IPC 处理器。
 function registerIpcHandlers() {
   ipcMain.handle("app:get-initial-state", async () => {
     return mqttService.getState();

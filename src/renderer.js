@@ -255,9 +255,12 @@ function initJsonToolElements() {
 let toastTimer = null;
 let configSyncTimer = null;
 let isResizingLayout = false;
+let themeColorDialog = null;
 
 const LAYOUT_STORAGE_KEY = "mqttDemo.sidebarWidth";
 const THEME_COLOR_STORAGE_KEY = "mqttDemo.themeColor";
+const DEFAULT_THEME_COLOR = "#0f766e";
+const THEME_COLOR_PRESETS = ["#0f766e", "#2563eb", "#7c3aed", "#dc2626", "#ea580c", "#15803d", "#0891b2", "#334155"];
 const MIN_SIDEBAR_WIDTH = 280;
 const MAX_SIDEBAR_WIDTH = 620;
 
@@ -3891,34 +3894,92 @@ function restoreThemeColor() {
 }
 
 function openThemeColorPicker() {
-  const colorInput = document.createElement("input");
-  colorInput.type = "color";
-  colorInput.value = localStorage.getItem(THEME_COLOR_STORAGE_KEY) || getCurrentAccentColor();
-  colorInput.className = "tray-theme-color-input";
-  document.body.appendChild(colorInput);
+  if (themeColorDialog) {
+    const existingInput = themeColorDialog.querySelector(".theme-color-input");
+    existingInput?.focus();
+    return;
+  }
 
-  const removePicker = () => {
-    colorInput.removeEventListener("input", handleColorInput);
-    colorInput.removeEventListener("change", handleColorChange);
-    colorInput.removeEventListener("blur", removePicker);
-    colorInput.remove();
+  const initialColor = normalizeHexColor(localStorage.getItem(THEME_COLOR_STORAGE_KEY)) || getCurrentAccentColor();
+  const dialog = document.createElement("div");
+  dialog.className = "theme-color-dialog";
+  dialog.innerHTML = `
+    <div class="theme-color-panel" role="dialog" aria-modal="true" aria-labelledby="theme-color-title">
+      <div class="theme-color-header">
+        <div>
+          <h2 id="theme-color-title">设置主题色</h2>
+          <p>选择后会同步更新整个软件的主色、侧栏、按钮和焦点色。</p>
+        </div>
+        <button class="theme-color-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <label class="theme-color-picker-row">
+        <span>自定义颜色</span>
+        <input class="theme-color-input" type="color" value="${initialColor}" />
+      </label>
+      <div class="theme-color-presets" aria-label="预设主题色">
+        ${THEME_COLOR_PRESETS.map((preset) => `
+          <button class="theme-color-preset" type="button" data-color="${preset}" style="--preset-color:${preset}" aria-label="主题色 ${preset}"></button>
+        `).join("")}
+      </div>
+      <div class="theme-color-actions">
+        <button class="theme-color-reset" type="button">恢复默认</button>
+        <div>
+          <button class="theme-color-cancel" type="button">取消</button>
+          <button class="theme-color-save" type="button">保存</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(dialog);
+  themeColorDialog = dialog;
+
+  const colorInput = dialog.querySelector(".theme-color-input");
+  const closeDialog = (shouldRestore = false) => {
+    if (shouldRestore) {
+      applyThemeColor(initialColor);
+    }
+    dialog.removeEventListener("click", handleBackdropClick);
+    document.removeEventListener("keydown", handleThemeDialogKeydown);
+    dialog.remove();
+    themeColorDialog = null;
   };
-
-  const handleColorInput = () => {
-    applyThemeColor(colorInput.value);
+  const setDraftColor = (color) => {
+    const nextColor = normalizeHexColor(color);
+    if (!nextColor) {
+      return;
+    }
+    colorInput.value = nextColor;
+    applyThemeColor(nextColor);
   };
-
-  const handleColorChange = () => {
-    localStorage.setItem(THEME_COLOR_STORAGE_KEY, colorInput.value);
-    applyThemeColor(colorInput.value);
+  const saveColor = () => {
+    const nextColor = normalizeHexColor(colorInput.value) || DEFAULT_THEME_COLOR;
+    localStorage.setItem(THEME_COLOR_STORAGE_KEY, nextColor);
+    applyThemeColor(nextColor);
     showToast("主题色已更新");
-    removePicker();
+    closeDialog();
   };
+  function handleBackdropClick(event) {
+    if (event.target === dialog) {
+      closeDialog(true);
+    }
+  }
+  function handleThemeDialogKeydown(event) {
+    if (event.key === "Escape") {
+      closeDialog(true);
+    }
+  }
 
-  colorInput.addEventListener("input", handleColorInput);
-  colorInput.addEventListener("change", handleColorChange);
-  colorInput.addEventListener("blur", removePicker);
-  colorInput.click();
+  colorInput.addEventListener("input", () => setDraftColor(colorInput.value));
+  dialog.querySelector(".theme-color-close").addEventListener("click", () => closeDialog(true));
+  dialog.querySelector(".theme-color-cancel").addEventListener("click", () => closeDialog(true));
+  dialog.querySelector(".theme-color-save").addEventListener("click", saveColor);
+  dialog.querySelector(".theme-color-reset").addEventListener("click", () => setDraftColor(DEFAULT_THEME_COLOR));
+  dialog.querySelectorAll("[data-color]").forEach((button) => {
+    button.addEventListener("click", () => setDraftColor(button.dataset.color));
+  });
+  dialog.addEventListener("click", handleBackdropClick);
+  document.addEventListener("keydown", handleThemeDialogKeydown);
+  colorInput.focus();
 }
 
 function applyThemeColor(color) {

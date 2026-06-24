@@ -3922,22 +3922,66 @@ function openThemeColorPicker() {
 }
 
 function applyThemeColor(color) {
-  if (!/^#[0-9a-f]{6}$/i.test(String(color || ""))) {
+  const normalizedColor = normalizeHexColor(color);
+  if (!normalizedColor) {
     return;
   }
 
   const root = document.documentElement;
-  const strongColor = adjustHexColor(color, -24);
-  root.style.setProperty("--accent", color);
-  root.style.setProperty("--accent-strong", strongColor);
-  root.style.setProperty("--success", strongColor);
-  root.style.setProperty("--rail", adjustHexColor(color, -82));
-  root.style.setProperty("--rail-muted", `${hexToRgb(color, 0.32)}`);
+  const theme = createThemePalette(normalizedColor);
+
+  Object.entries(theme).forEach(([name, value]) => {
+    root.style.setProperty(name, value);
+  });
 }
 
 function getCurrentAccentColor() {
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-  return /^#[0-9a-f]{6}$/i.test(accent) ? accent : "#0f766e";
+  return normalizeHexColor(accent) || "#0f766e";
+}
+
+function createThemePalette(color) {
+  const strongColor = mixHexColors(color, "#0f172a", 0.28);
+  const railColor = mixHexColors(color, "#0f172a", 0.78);
+  const accentSoft = mixHexColors(color, "#ffffff", 0.82);
+  const accentSofter = mixHexColors(color, "#ffffff", 0.9);
+  const accentSurface = mixHexColors(color, "#ffffff", 0.94);
+  const accentBorder = mixHexColors(color, "#ffffff", 0.68);
+  const accentBorderStrong = mixHexColors(color, "#ffffff", 0.48);
+
+  // 主题色是全局皮肤色：这里同步派生页面底色、侧栏、焦点、按钮和信息态，避免只改按钮强调色。
+  return {
+    "--bg": mixHexColors(color, "#ffffff", 0.94),
+    "--bg-strong": mixHexColors(color, "#ffffff", 0.88),
+    "--panel": mixHexColors(color, "#ffffff", 0.985),
+    "--panel-strong": "#ffffff",
+    "--border": hexToRgb(strongColor, 0.16),
+    "--muted": mixHexColors(strongColor, "#64748b", 0.62),
+    "--accent": color,
+    "--accent-strong": strongColor,
+    "--accent-alt": mixHexColors(color, "#ffffff", 0.18),
+    "--accent-contrast": getReadableTextColor(color),
+    "--accent-soft": accentSoft,
+    "--accent-softer": accentSofter,
+    "--accent-surface": accentSurface,
+    "--accent-border": accentBorder,
+    "--accent-border-strong": accentBorderStrong,
+    "--accent-glow": hexToRgb(color, 0.14),
+    "--accent-shadow": hexToRgb(color, 0.2),
+    "--success": strongColor,
+    "--blue": strongColor,
+    "--blue-soft": accentSoft,
+    "--rail": railColor,
+    "--rail-muted": mixHexColors(color, "#ffffff", 0.68),
+    "--rail-accent-overlay": `linear-gradient(180deg, ${hexToRgb(color, 0.16)}, transparent 28%)`,
+    "--shadow": `0 14px 34px ${hexToRgb(strongColor, 0.1)}`,
+    "--shadow-soft": `0 6px 16px ${hexToRgb(strongColor, 0.08)}`,
+  };
+}
+
+function normalizeHexColor(hex) {
+  const value = String(hex || "").trim();
+  return /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "";
 }
 
 function adjustHexColor(hex, delta) {
@@ -3953,16 +3997,53 @@ function adjustHexColor(hex, delta) {
   return `#${parts.join("")}`;
 }
 
-function hexToRgb(hex, alpha) {
+function mixHexColors(hex, targetHex, targetWeight) {
+  const source = parseHexColor(hex) || parseHexColor("#0f766e");
+  const target = parseHexColor(targetHex) || parseHexColor("#ffffff");
+  const weight = Math.max(0, Math.min(1, Number(targetWeight) || 0));
+
+  const toPart = (sourceValue, targetValue) => {
+    const mixedValue = Math.round(sourceValue * (1 - weight) + targetValue * weight);
+    return mixedValue.toString(16).padStart(2, "0");
+  };
+
+  return `#${toPart(source.red, target.red)}${toPart(source.green, target.green)}${toPart(source.blue, target.blue)}`;
+}
+
+function parseHexColor(hex) {
   const value = String(hex || "").replace("#", "");
   if (!/^[0-9a-f]{6}$/i.test(value)) {
+    return null;
+  }
+
+  return {
+    red: Number.parseInt(value.slice(0, 2), 16),
+    green: Number.parseInt(value.slice(2, 4), 16),
+    blue: Number.parseInt(value.slice(4, 6), 16),
+  };
+}
+
+function getReadableTextColor(hex) {
+  const color = parseHexColor(hex);
+  if (!color) {
+    return "#ffffff";
+  }
+
+  const toLinear = (value) => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * toLinear(color.red) + 0.7152 * toLinear(color.green) + 0.0722 * toLinear(color.blue);
+  return luminance > 0.58 ? "#101828" : "#ffffff";
+}
+
+function hexToRgb(hex, alpha) {
+  const color = parseHexColor(hex);
+  if (!color) {
     return `rgba(15, 118, 110, ${alpha})`;
   }
 
-  const red = Number.parseInt(value.slice(0, 2), 16);
-  const green = Number.parseInt(value.slice(2, 4), 16);
-  const blue = Number.parseInt(value.slice(4, 6), 16);
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+  return `rgba(${color.red}, ${color.green}, ${color.blue}, ${alpha})`;
 }
 
 function escapeHtml(value) {

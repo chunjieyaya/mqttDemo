@@ -2507,7 +2507,7 @@ function showMainWindowFromBackground() {
   mainWindow.focus();
 }
 
-// 创建系统托盘菜单，提供唤醒、关于和退出入口。
+// 创建系统托盘菜单，提供主题色、关于和退出入口。
 function createTray() {
   const iconPath = getAppIconPath();
   appTray = new Tray(iconPath);
@@ -2519,6 +2519,16 @@ function createTray() {
         if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
           showMainWindowFromBackground();
           mqttService.mainWindow.webContents.send("tray:about");
+        }
+      },
+    },
+    {
+      label: "设置主题色",
+      click: () => {
+        if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
+          // 颜色选择器在渲染进程中创建；先唤醒窗口，避免弹窗被隐藏在后台。
+          showMainWindowFromBackground();
+          mqttService.mainWindow.webContents.send("tray:theme-color");
         }
       },
     },

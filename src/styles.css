@@ -8,6 +8,16 @@
   --muted: #61706d;
   --accent: #0f766e;
   --accent-strong: #0b5d57;
+  --accent-alt: #14a394;
+  --accent-contrast: #ffffff;
+  --accent-soft: #d8f3ee;
+  --accent-softer: #e7f8f4;
+  --accent-surface: #ecfdf5;
+  --accent-border: #bde8df;
+  --accent-border-strong: #99d9cf;
+  --accent-glow: rgba(15, 118, 110, 0.12);
+  --accent-shadow: rgba(15, 118, 110, 0.2);
+  --rail-accent-overlay: linear-gradient(180deg, rgba(20, 184, 166, 0.08), transparent 28%);
   --success: #197149;
   --danger: #b42335;
   --rail: #111c1a;
@@ -26,8 +36,8 @@ body {
   margin: 0;
   min-height: 100%;
   background:
-    radial-gradient(circle at 16% 8%, rgba(15, 118, 110, 0.12), transparent 28%),
-    radial-gradient(circle at 82% 12%, rgba(37, 99, 235, 0.08), transparent 24%),
+    radial-gradient(circle at 16% 8%, var(--accent-glow), transparent 28%),
+    radial-gradient(circle at 82% 12%, var(--accent-soft), transparent 24%),
     linear-gradient(180deg, #f7faf9 0%, var(--bg) 100%);
   color: var(--text);
   font-family: "Bahnschrift", "Segoe UI Variable Display", "Microsoft YaHei UI", sans-serif;
@@ -283,13 +293,13 @@ textarea {
 }
 
 .json-editor-column textarea:focus {
-  border-color: rgba(15, 118, 110, 0.52);
-  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.1);
+  border-color: var(--accent-border-strong);
+  box-shadow: 0 0 0 4px var(--accent-glow);
 }
 
 .json-tree-wrapper {
   position: relative;
-  background: rgba(240, 253, 250, 0.58);
+  background: var(--accent-surface);
 }
 
 .json-tree-wrapper:hover .json-copy-button,
@@ -309,9 +319,9 @@ textarea {
   border: none;
   border-radius: 8px;
   padding: 7px 12px;
-  background: rgba(15, 118, 110, 0.94);
-  color: #f7fffd;
-  box-shadow: 0 10px 20px rgba(15, 118, 110, 0.2);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: 0 10px 20px var(--accent-shadow);
   cursor: pointer;
   font-family: "Bahnschrift", "Segoe UI Variable Display", "Microsoft YaHei UI", sans-serif;
   font-size: 13px;
@@ -499,8 +509,8 @@ textarea {
 }
 
 .lan-scan-input-group input:focus {
-  border-color: rgba(15, 118, 110, 0.52);
-  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.1);
+  border-color: var(--accent-border-strong);
+  box-shadow: 0 0 0 4px var(--accent-glow);
   transform: none;
 }
 
@@ -708,7 +718,7 @@ textarea {
   font-weight: 700;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(37, 99, 235, 0.1);
+  background: var(--blue-soft);
   white-space: nowrap;
 }
 
@@ -726,9 +736,9 @@ textarea {
 }
 
 .lan-scan-port-button:hover:not(:disabled) {
-  border-color: #99d9cf;
-  background: #f0fdfa;
-  color: #0d9488;
+  border-color: var(--accent-border-strong);
+  background: var(--accent-softer);
+  color: var(--accent-strong);
 }
 
 .lan-scan-port-button:disabled {
@@ -752,10 +762,10 @@ textarea {
 
 .lan-scan-detail-button {
   padding: 4px 12px;
-  border: 1px solid #99d9cf;
+  border: 1px solid var(--accent-border-strong);
   border-radius: 6px;
-  background: #f0fdfa;
-  color: #0d9488;
+  background: var(--accent-softer);
+  color: var(--accent-strong);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -764,8 +774,8 @@ textarea {
 }
 
 .lan-scan-detail-button:hover {
-  border-color: #0d9488;
-  background: #ccfbf1;
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
 }
 
 /* 端口扫描结果页面样式 */
@@ -1042,8 +1052,8 @@ body.is-resizing-layout {
 .field input:focus,
 .field select:focus,
 .field textarea:focus {
-  border-color: rgba(15, 118, 110, 0.52);
-  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.1);
+  border-color: var(--accent-border-strong);
+  box-shadow: 0 0 0 4px var(--accent-glow);
   transform: translateY(-1px);
 }
 
@@ -1062,9 +1072,9 @@ body.is-resizing-layout {
 }
 
 .primary-button {
-  background: linear-gradient(135deg, var(--accent), #14a394);
-  color: #f7fffd;
-  box-shadow: 0 12px 22px rgba(15, 118, 110, 0.22);
+  background: linear-gradient(135deg, var(--accent), var(--accent-alt));
+  color: var(--accent-contrast);
+  box-shadow: 0 12px 22px var(--accent-shadow);
 }
 
 .secondary-button {
@@ -1120,7 +1130,7 @@ body.is-resizing-layout {
 
 .panel-metric {
   color: var(--accent-strong);
-  background: rgba(15, 118, 110, 0.1);
+  background: var(--accent-soft);
 }
 
 .mode-tabs {
@@ -1143,9 +1153,9 @@ body.is-resizing-layout {
 }
 
 .mode-tab.active {
-  background: linear-gradient(135deg, var(--accent), #14a394);
-  color: #f7fffd;
-  box-shadow: 0 10px 20px rgba(15, 118, 110, 0.18);
+  background: linear-gradient(135deg, var(--accent), var(--accent-alt));
+  color: var(--accent-contrast);
+  box-shadow: 0 10px 20px var(--accent-shadow);
 }
 
 .mode-tab:hover {
@@ -2289,7 +2299,16 @@ body.is-resizing-layout {
   --muted: #64748b;
   --accent: #0f766e;
   --accent-strong: #115e59;
+  --accent-alt: #2563eb;
+  --accent-contrast: #ffffff;
   --accent-soft: #d8f3ee;
+  --accent-softer: #e7f8f4;
+  --accent-surface: #ecfdf5;
+  --accent-border: #bde8df;
+  --accent-border-strong: #99d9cf;
+  --accent-glow: rgba(15, 118, 110, 0.12);
+  --accent-shadow: rgba(15, 118, 110, 0.18);
+  --rail-accent-overlay: linear-gradient(180deg, rgba(20, 184, 166, 0.08), transparent 28%);
   --blue: #2563eb;
   --blue-soft: #dbeafe;
   --amber: #b45309;
@@ -2346,7 +2365,7 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius);
   background:
-    linear-gradient(180deg, rgba(20, 184, 166, 0.08), transparent 28%),
+    var(--rail-accent-overlay),
     var(--rail);
   box-shadow: 0 18px 42px rgba(15, 23, 42, 0.18);
 }
@@ -2367,11 +2386,11 @@ button {
   height: 42px;
   margin-bottom: 12px;
   border-radius: var(--radius);
-  background: linear-gradient(135deg, #2dd4bf, #60a5fa);
-  color: #082f49;
+  background: linear-gradient(135deg, var(--accent), var(--accent-alt));
+  color: var(--accent-contrast);
   font-size: 14px;
   font-weight: 900;
-  box-shadow: 0 10px 24px rgba(45, 212, 191, 0.18);
+  box-shadow: 0 10px 24px var(--accent-shadow);
 }
 
 .tool-brand strong {
@@ -2403,8 +2422,8 @@ button {
 }
 
 .tool-nav-item.active {
-  border-color: rgba(45, 212, 191, 0.36);
-  background: rgba(20, 184, 166, 0.18);
+  border-color: var(--accent-border-strong);
+  background: var(--accent-glow);
   color: #ffffff;
 }
 
@@ -2413,12 +2432,12 @@ button {
   height: 28px;
   border-radius: 7px;
   background: rgba(148, 163, 184, 0.14);
-  color: #99f6e4;
+  color: var(--accent-soft);
 }
 
 .tool-nav-item.active .tool-nav-icon {
-  background: #ccfbf1;
-  color: #115e59;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .workspace-shell,
@@ -2567,8 +2586,8 @@ button {
 .lan-list-controls input:focus,
 .json-editor-column textarea:focus,
 .publish-favorites-note-input:focus {
-  border-color: rgba(37, 99, 235, 0.62);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--accent-border-strong);
+  box-shadow: 0 0 0 3px var(--accent-glow);
   transform: none;
 }
 
@@ -2584,13 +2603,13 @@ button {
 }
 
 .primary-button {
-  background: linear-gradient(135deg, #0f766e, #2563eb);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-alt));
+  color: var(--accent-contrast);
 }
 
 .secondary-button {
-  border: 1px solid #bde8df;
-  background: #e7f8f4;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-softer);
   color: var(--accent-strong);
 }
 
@@ -2623,9 +2642,9 @@ button {
   width: 100%;
   gap: 4px;
   padding: 4px;
-  border: 1px solid #dbe3ea;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #edf2f7;
+  background: var(--bg-strong);
 }
 
 .mode-tab,
@@ -2651,7 +2670,7 @@ button {
 .publish-tab.active,
 .lan-filter-tab.active {
   background: #ffffff;
-  color: var(--blue);
+  color: var(--accent-strong);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
@@ -2674,8 +2693,8 @@ button {
 }
 
 .panel-metric {
-  background: var(--blue-soft);
-  color: var(--blue);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .filter-bar {
@@ -2849,8 +2868,8 @@ button {
 }
 
 .server-client-count-button {
-  border: 1px solid #bde8df;
-  background: #e7f8f4;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-softer);
 }
 
 .server-client-panel {
@@ -2865,8 +2884,8 @@ button {
 }
 
 .server-client-item.active {
-  border-color: #99d9cf;
-  background: #ecfdf5;
+  border-color: var(--accent-border-strong);
+  background: var(--accent-surface);
 }
 
 .server-client-detail {
@@ -2991,11 +3010,11 @@ button {
   width: 38px;
   height: 4px;
   border-radius: 999px;
-  background: #dbeafe;
+  background: var(--accent-soft);
 }
 
 .lan-stat-card:nth-child(2)::after {
-  background: #ccfbf1;
+  background: var(--accent-softer);
 }
 
 .lan-stat-card:nth-child(3)::after {
@@ -3003,7 +3022,7 @@ button {
 }
 
 .lan-stat-card:nth-child(4)::after {
-  background: #ede9fe;
+  background: var(--accent-border);
 }
 
 .lan-stat-card strong {

@@ -10,34 +10,11 @@ permissions:
   contents: read
 
 jobs:
-  build-windows:
-    name: Build Windows installer and portable package
+  build:
     runs-on: windows-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v5      
+      - uses: actions/setup-node@v5     
         with:
-          node-version: "20"
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build Windows package
-        run: npm run build:win
-
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-build
-          # 当前项目 build:win 会临时关闭签名配置，产物主要是 NSIS 安装包和 portable 绿色版。
-          # 不上传 win-unpacked，避免误把未安装目录当成正式分发包。
-          path: |
-            dist/*.exe
-            dist/*.blockmap
-          if-no-files-found: error
-          retention-days: 14
+          node-version: '20'             
+      - run: npm run build:win

@@ -24,3 +24,4 @@ mqttpublishhistory.json
 *.pfx
 *.p12
 mqttDemo.zip
+.trae/

@@ -78,3 +78,36 @@ npm run dev
 
 - 使用受信任的 Windows 代码签名证书。
 - 优先维护稳定的安装包分发流程，而不是依赖用户手动绕过系统拦截。
+
+## 5. GitHub Actions 自动打包
+
+项目已提供 GitHub Actions 配置：
+
+```text
+.github/workflows/build-windows.yml
+```
+
+触发方式有两种：
+
+1. 手动触发：进入 GitHub 仓库的 `Actions` 页面，选择 `Build Windows`，点击 `Run workflow`。
+2. 打标签触发：推送 `v*` 格式的 Git 标签，例如：
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Actions 会在 `windows-latest` 环境执行：
+
+```powershell
+npm ci
+npm run build:win
+```
+
+打包完成后，在本次 Actions 运行详情页的 `Artifacts` 区域下载 `windows-build`。里面包含 `dist` 目录下生成的安装包和 portable 绿色版。
+
+说明：
+
+- 当前 GitHub 自动打包走的是未签名构建，适合内部测试。
+- 未签名包可能被 Windows Smart App Control 或 Defender 提示拦截，这是正常的未知发布者限制。
+- `.pfx` / `.p12` 证书不要提交到仓库。后续如果要在 GitHub Actions 里做签名，应改用 GitHub Secrets 保存证书和密码，再单独增加签名构建流程。

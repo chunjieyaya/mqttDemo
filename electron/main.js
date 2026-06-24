@@ -2507,21 +2507,12 @@ function showMainWindowFromBackground() {
   mainWindow.focus();
 }
 
-// 创建系统托盘菜单，提供唤醒、主题色、关于和退出入口。
+// 创建系统托盘菜单，提供唤醒、关于和退出入口。
 function createTray() {
   const iconPath = getAppIconPath();
   appTray = new Tray(iconPath);
 
   const trayMenu = Menu.buildFromTemplate([
-    {
-      label: "设置主题色",
-      click: () => {
-        if (mqttService.mainWindow && !mqttService.mainWindow.isDestroyed()) {
-          showMainWindowFromBackground();
-          mqttService.mainWindow.webContents.send("tray:theme-color");
-        }
-      },
-    },
     {
       label: "关于",
       click: () => {
@@ -2550,7 +2541,7 @@ function createTray() {
     },
   ]);
 
-  appTray.setToolTip("TestMqtt");
+  appTray.setToolTip("春杰开发工具箱");
   appTray.setContextMenu(trayMenu);
 
   appTray.on("click", () => {

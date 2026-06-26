@@ -36,6 +36,10 @@ const state = {
   editingWebSocketLogNoteIndex: null,
   editingWebSocketFavoriteNoteIndex: null,
   activeTool: "mqtt",
+  networkAutoRefreshTimer: null,
+  networkRefreshCountdownValue: 0,
+  networkConnectionSearchText: "",
+  networkConnectionsData: [],
   tcpClientConnected: false,
   isTcpServerRunning: false,
   tcpServerClients: [],
@@ -138,6 +142,11 @@ const elements = {
   lanPortScanProgress: document.querySelector("#lan-port-scan-progress"),
   lanPortSearchInput: document.querySelector("#lan-port-search-input"),
   lanPortScanTableBody: document.querySelector("#lan-port-scan-table-body"),
+  refreshNetworkConnectionsButton: document.querySelector("#refresh-network-connections"),
+  networkAutoRefreshCheckbox: document.querySelector("#network-auto-refresh-checkbox"),
+  networkRefreshCountdown: document.querySelector("#network-refresh-countdown"),
+  networkConnectionSearch: document.querySelector("#network-connection-search"),
+  networkConnectionsTableBody: document.querySelector("#network-connections-table-body"),
   tcpClientBadge: document.querySelector("#tcp-client-badge"),
   tcpServerBadge: document.querySelector("#tcp-server-badge"),
   udpClientBadge: document.querySelector("#udp-client-badge"),
@@ -380,6 +389,14 @@ function bindEvents() {
   elements.lanPortSearchInput?.addEventListener("input", () => {
     state.lanScan.portSearch = elements.lanPortSearchInput.value.trim();
     renderLanPortScan();
+  });
+
+  // 当前网络连接
+  elements.refreshNetworkConnectionsButton?.addEventListener("click", handleRefreshNetworkConnections);
+  elements.networkAutoRefreshCheckbox?.addEventListener("change", handleNetworkAutoRefreshToggle);
+  elements.networkConnectionSearch?.addEventListener("input", () => {
+    state.networkConnectionSearchText = elements.networkConnectionSearch.value.trim();
+    renderNetworkConnection();
   });
 
   elements.tcpClientToggleButton.addEventListener("click", handleTcpClientToggle);
@@ -635,6 +652,11 @@ function handleToolNavClick(event) {
 
   state.activeTool = button.dataset.tool || "mqtt";
   renderActiveTool();
+
+  // 切换到网络连接工具时，自动加载数据
+  if (state.activeTool === "network-connection") {
+    loadNetworkConnections();
+  }
 }
 
 function handleGlobalShortcuts(event) {
@@ -807,6 +829,7 @@ function renderAll() {
   renderWebSocketTabs();
   renderWebSocketLogs();
   renderLanScan();
+  renderNetworkConnection();
 }
 
 function renderActiveTool() {
@@ -4943,6 +4966,118 @@ function handleAsciiToText() {
     converterElements.asciiTextOutput.value = "";
     showToast(error.message || "转换失败", true);
   }
+}
+
+// 当前网络连接功能
+async function handleRefreshNetworkConnections() {
+  if (!elements.refreshNetworkConnectionsButton) {
+    return;
+  }
+
+  try {
+    elements.refreshNetworkConnectionsButton.disabled = true;
+    elements.refreshNetworkConnectionsButton.textContent = "刷新中...";
+
+    const networkInfo = await window.mqttApi.getNetworkConnections();
+    state.networkConnectionsData = networkInfo.connections || [];
+    state.networkRefreshCountdownValue = 7;
+    renderNetworkConnection();
+  } catch (error) {
+    showToast(error.message || "获取网络连接信息失败", true);
+  } finally {
+    if (elements.refreshNetworkConnectionsButton) {
+      elements.refreshNetworkConnectionsButton.disabled = false;
+      elements.refreshNetworkConnectionsButton.textContent = "刷新连接";
+    }
+  }
+}
+
+function handleNetworkAutoRefreshToggle() {
+  if (elements.networkAutoRefreshCheckbox.checked) {
+    state.networkRefreshCountdownValue = 7;
+    startNetworkAutoRefresh();
+  } else {
+    stopNetworkAutoRefresh();
+  }
+  renderNetworkConnection();
+}
+
+function startNetworkAutoRefresh() {
+  stopNetworkAutoRefresh();
+  state.networkRefreshCountdownValue = 7;
+  state.networkAutoRefreshTimer = setInterval(() => {
+    state.networkRefreshCountdownValue--;
+    if (state.networkRefreshCountdownValue <= 0) {
+      state.networkRefreshCountdownValue = 7;
+      handleRefreshNetworkConnections();
+    }
+    renderNetworkConnection();
+  }, 1000);
+}
+
+function stopNetworkAutoRefresh() {
+  if (state.networkAutoRefreshTimer) {
+    clearInterval(state.networkAutoRefreshTimer);
+    state.networkAutoRefreshTimer = null;
+  }
+  if (elements.networkRefreshCountdown) {
+    elements.networkRefreshCountdown.textContent = "";
+  }
+}
+
+function renderNetworkConnection() {
+  // 更新倒计时显示
+  if (elements.networkRefreshCountdown) {
+    if (state.networkAutoRefreshTimer) {
+      elements.networkRefreshCountdown.textContent = `(${state.networkRefreshCountdownValue}s)`;
+    } else {
+      elements.networkRefreshCountdown.textContent = "";
+    }
+  }
+
+  // 过滤和渲染连接列表
+  if (!elements.networkConnectionsTableBody) {
+    return;
+  }
+
+  let connections = state.networkConnectionsData || [];
+
+  // 搜索过滤
+  if (state.networkConnectionSearchText) {
+    const keyword = state.networkConnectionSearchText.toLowerCase();
+    connections = connections.filter((conn) => {
+      return (
+        (conn.protocol || "").toLowerCase().includes(keyword) ||
+        (conn.localAddress || "").toLowerCase().includes(keyword) ||
+        (conn.remoteAddress || "").toLowerCase().includes(keyword) ||
+        (conn.state || "").toLowerCase().includes(keyword) ||
+        (conn.processName || "").toLowerCase().includes(keyword) ||
+        (conn.pid || "").toLowerCase().includes(keyword)
+      );
+    });
+  }
+
+  if (connections.length === 0) {
+    const emptyText = state.networkConnectionsData.length === 0
+      ? '点击"刷新连接"获取当前网络连接信息'
+      : "没有匹配的连接";
+    elements.networkConnectionsTableBody.innerHTML = `<tr><td colspan="5">${emptyText}</td></tr>`;
+    return;
+  }
+
+  elements.networkConnectionsTableBody.innerHTML = connections
+    .map((conn) => {
+      return `
+        <tr>
+          <td>${conn.protocol || "-"}</td>
+          <td>${conn.localAddress || "-"}</td>
+          <td>${conn.remoteAddress || "-"}</td>
+          <td>${conn.processName || "-"} (PID: ${conn.pid || "-"})</td>
+          <td title="${conn.processPath || ""}">${conn.processPath || "-"}</td>
+        </tr>
+      `;
+    })
+    .join("");
 }
 
 bootstrap().catch((error) => {

@@ -2466,6 +2466,115 @@ function normalizeMacAddress(mac) {
   return value.replaceAll("-", ":").toUpperCase();
 }
 
+// 获取当前网络连接信息
+async function getNetworkConnectionInfo() {
+  const { exec } = require("child_process");
+  const { promisify } = require("util");
+  const execAsync = promisify(exec);
+
+  // 状态翻译
+  const statusMap = {
+    ESTABLISHED: "已建立",
+    LISTENING: "监听中",
+    TIME_WAIT: "等待关闭",
+    CLOSE_WAIT: "等待关闭",
+    SYN_SENT: "发送请求",
+    SYN_RECEIVED: "收到响应",
+    FIN_WAIT_1: "等待关闭1",
+    FIN_WAIT_2: "等待关闭2",
+    CLOSING: "关闭中",
+    LAST_ACK: "最后确认",
+    CLOSED: "已关闭",
+  };
+
+  try {
+    // 获取进程列表（PID -> 完整路径）
+    let processMap = {};
+    try {
+      // 使用 PowerShell 获取进程完整路径，避免编码问题
+      const { stdout: psOutput } = await execAsync(
+        'powershell -NoProfile -Command "Get-Process | Select-Object Id,Path | ConvertTo-Csv -NoTypeInformation"'
+      );
+      const psLines = psOutput.split("\n").filter((l) => l.trim());
+      for (let i = 1; i < psLines.length; i++) {
+        // CSV 格式: "Id","Path"
+        const match = psLines[i].match(/^"(\d+)","(.*)"$/);
+        if (match) {
+          const pid = match[1];
+          const exePath = match[2];
+          if (pid && exePath && exePath !== "N/A") {
+            processMap[pid] = exePath;
+          }
+        }
+      }
+    } catch (e) {
+      console.error("获取进程列表失败:", e);
+    }
+
+    // 获取活动连接（netstat）
+    let connections = [];
+    try {
+      // 使用 PowerShell 执行 netstat，确保 UTF-8 输出
+      const { stdout: netstatOutput } = await execAsync(
+        'powershell -NoProfile -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; netstat -ano"'
+      );
+      const lines = netstatOutput.split("\n");
+
+      // 过滤有效数据行
+      const dataLines = lines.filter((line) => {
+        const trimmed = line.trim();
+        // 跳过空行、标题行
+        if (!trimmed) return false;
+        if (trimmed.startsWith("Active") || trimmed.startsWith("Proto") || trimmed.includes("----")) return false;
+        return true;
+      });
+
+      connections = dataLines
+        .map((line) => {
+          const parts = line.trim().split(/\s+/);
+          if (parts.length >= 5) {
+            const protocol = parts[0] || "";
+            // 只保留 TCP/UDP 行，跳过 IPv6 乱码行
+            if (!protocol.match(/^(TCP|UDP|tcp|udp)/i)) {
+              return null;
+            }
+            const pid = parts[parts.length - 1] || "-";
+            const rawStatus = parts.length === 6 ? parts[3] : "";
+            const localAddress = parts[1] || "-";
+            const remoteAddress = parts[2] || "-";
+            const statusText = rawStatus ? (statusMap[rawStatus] || rawStatus) : "-";
+            const exePath = processMap[pid] || "-";
+            // 从路径提取文件名
+            const fileName = exePath !== "-" ? exePath.split("\\").pop() : "-";
+            return {
+              protocol: protocol.toUpperCase(),
+              localAddress,
+              remoteAddress,
+              state: statusText,
+              pid,
+              processName: fileName,
+              processPath: exePath,
+            };
+          }
+          return null;
+        })
+        .filter(Boolean);
+    } catch (e) {
+      console.error("获取网络连接失败:", e);
+    }
+
+    return {
+      connections,
+    };
+  } catch (error) {
+    console.error("获取网络信息失败:", error);
+    return {
+      connections: [],
+      error: error.message,
+    };
+  }
+}
+
 // 规范化远端 IP 展示，处理 IPv6 栈下的 IPv4 映射地址。
 function normalizeIpAddress(address) {
   const value = String(address || "").trim();
@@ -2926,6 +3035,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle("lan-scan:check-port", async (_event, ip, port) => {
     return mqttService.checkPortOpen(ip, port);
+  });
+
+  ipcMain.handle("network:get-connections", async () => {
+    return getNetworkConnectionInfo();
   });
 }
 

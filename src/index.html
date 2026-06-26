@@ -18,257 +18,275 @@
         </div>
       </div>
 
+      <!-- 工具导航栏 -->
       <nav class="tool-nav" id="tool-nav">
+        <!-- MQTT 调试工具 -->
         <button type="button" class="tool-nav-item active" data-tool="mqtt">
           <span class="tool-nav-icon">MQ</span>
           <span>MQTT</span>
         </button>
+        <!-- JSON 格式化工具 -->
         <button type="button" class="tool-nav-item" data-tool="json">
           <span class="tool-nav-icon">JS</span>
           <span>JSON</span>
         </button>
+        <!-- 进制转换工具 -->
         <button type="button" class="tool-nav-item" data-tool="converter">
           <span class="tool-nav-icon">CV</span>
           <span>进制转换</span>
         </button>
+        <!-- TCP/UDP 网络调试工具 -->
         <button type="button" class="tool-nav-item" data-tool="network">
           <span class="tool-nav-icon">NU</span>
           <span>TCP/UDP</span>
         </button>
+        <!-- WebSocket 调试工具 -->
         <button type="button" class="tool-nav-item" data-tool="websocket">
           <span class="tool-nav-icon">WS</span>
           <span>WebSocket</span>
         </button>
-
+        <!-- 局域网扫描工具 -->
         <button type="button" class="tool-nav-item" data-tool="lan">
           <span class="tool-nav-icon">LN</span>
           <span>局域网扫描</span>
+        </button>
+        <!-- 当前的网络连接工具 -->
+        <button type="button" class="tool-nav-item" data-tool="network-connection" onclick="setTimeout(() => {
+          const tableBody = document.getElementById('network-connections-table-body');
+          // 首次进入页面时复用“刷新连接”的既有逻辑，避免只切换页面但不加载数据。
+          if (tableBody && tableBody.textContent.includes('点击') && tableBody.textContent.includes('刷新连接')) {
+            document.getElementById('refresh-network-connections')?.click();
+          }
+        }, 0)">
+          <span class="tool-nav-icon">NC</span>
+          <span>当前网络连接</span>
         </button>
       </nav>
     </aside>
 
     <section class="workspace-shell">
+      <!-- MQTT 调试工具 -->
       <div class="tool-view active" data-tool-view="mqtt">
         <div class="app-shell">
           <aside class="sidebar">
-      <section class="panel">
-        <div class="panel-title-row">
-          <h2>连接信息</h2>
-          <span id="connection-badge" class="status-badge disconnected">未连接</span>
-        </div>
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>连接信息</h2>
+                <span id="connection-badge" class="status-badge disconnected">未连接</span>
+              </div>
 
-        <div class="mode-tabs" id="connection-mode-tabs">
-          <button type="button" class="mode-tab active" data-mode="client">MQTT 客户端</button>
-          <button type="button" class="mode-tab" data-mode="server">MQTT 服务器</button>
-        </div>
+              <div class="mode-tabs" id="connection-mode-tabs">
+                <button type="button" class="mode-tab active" data-mode="client">MQTT 客户端</button>
+                <button type="button" class="mode-tab" data-mode="server">MQTT 服务器</button>
+              </div>
 
-        <div id="client-connection-panel" class="mode-panel active">
-          <label class="field">
-            <span>服务器</span>
-            <input id="server-input" type="text" placeholder="localhost" />
-          </label>
+              <div id="client-connection-panel" class="mode-panel active">
+                <label class="field">
+                  <span>服务器</span>
+                  <input id="server-input" type="text" placeholder="localhost" />
+                </label>
 
-          <div class="grid-two">
-            <label class="field">
-              <span>端口</span>
-              <input id="port-input" type="number" placeholder="1883" />
-            </label>
+                <div class="grid-two">
+                  <label class="field">
+                    <span>端口</span>
+                    <input id="port-input" type="number" placeholder="1883" />
+                  </label>
 
-            <label class="field">
-              <span>本机 IP</span>
-              <input id="local-ip-input" type="text" />
-            </label>
-          </div>
+                  <label class="field">
+                    <span>本机 IP</span>
+                    <input id="local-ip-input" type="text" />
+                  </label>
+                </div>
 
-          <label class="field">
-            <span>用户名</span>
-            <input id="username-input" type="text" placeholder="可选" />
-          </label>
+                <label class="field">
+                  <span>用户名</span>
+                  <input id="username-input" type="text" placeholder="可选" />
+                </label>
 
-          <label class="field">
-            <span>密码</span>
-            <input id="password-input" type="password" placeholder="可选" />
-          </label>
+                <label class="field">
+                  <span>密码</span>
+                  <input id="password-input" type="password" placeholder="可选" />
+                </label>
 
-          <label class="field">
-            <span>Client ID</span>
-            <input id="client-id-input" type="text" placeholder="默认随机字符串" />
-          </label>
+                <label class="field">
+                  <span>Client ID</span>
+                  <input id="client-id-input" type="text" placeholder="默认随机字符串" />
+                </label>
 
-          <div class="action-row">
-            <div class="stacked-action">
-              <button id="connect-button" class="primary-button">连接</button>
-              <p id="config-path" class="muted-text"></p>
-            </div>
-          </div>
-        </div>
+                <div class="action-row">
+                  <div class="stacked-action">
+                    <button id="connect-button" class="primary-button">连接</button>
+                    <p id="config-path" class="muted-text"></p>
+                  </div>
+                </div>
+              </div>
 
-        <div id="server-connection-panel" class="mode-panel">
-          <div class="grid-two">
-            <label class="field">
-              <span>监听端口</span>
-              <input id="server-listen-port-input" type="number" placeholder="1883" />
-            </label>
+              <div id="server-connection-panel" class="mode-panel">
+                <div class="grid-two">
+                  <label class="field">
+                    <span>监听端口</span>
+                    <input id="server-listen-port-input" type="number" placeholder="1883" />
+                  </label>
 
-            <label class="field">
-              <span>本机 IP</span>
-              <input id="server-local-ip-input" type="text" />
-            </label>
-          </div>
+                  <label class="field">
+                    <span>本机 IP</span>
+                    <input id="server-local-ip-input" type="text" />
+                  </label>
+                </div>
 
-          <div class="grid-two">
-            <label class="field">
-              <span>服务端用户名</span>
-              <input id="server-username-input" type="text" placeholder="留空则不启用认证" />
-            </label>
+                <div class="grid-two">
+                  <label class="field">
+                    <span>服务端用户名</span>
+                    <input id="server-username-input" type="text" placeholder="留空则不启用认证" />
+                  </label>
 
-            <label class="field">
-              <span>服务端密码</span>
-              <input id="server-password-input" type="password" placeholder="留空则不启用认证" />
-            </label>
-          </div>
+                  <label class="field">
+                    <span>服务端密码</span>
+                    <input id="server-password-input" type="password" placeholder="留空则不启用认证" />
+                  </label>
+                </div>
 
-          <p class="muted-text server-hint">启动后可使用本机 IP 和监听端口作为 MQTT Broker 地址；填写用户名或密码后会启用认证。</p>
+                <p class="muted-text server-hint">启动后可使用本机 IP 和监听端口作为 MQTT Broker 地址；填写用户名或密码后会启用认证。</p>
 
-          <div class="action-row">
-            <div class="stacked-action">
-              <button id="server-toggle-button" class="secondary-button">启动服务器</button>
-              <p id="server-status-text" class="muted-text"></p>
-              <button id="server-client-count-button" class="server-client-count-button" type="button">
-                当前客户端连接数：0
-              </button>
-            </div>
-          </div>
+                <div class="action-row">
+                  <div class="stacked-action">
+                    <button id="server-toggle-button" class="secondary-button">启动服务器</button>
+                    <p id="server-status-text" class="muted-text"></p>
+                    <button id="server-client-count-button" class="server-client-count-button" type="button">
+                      当前客户端连接数：0
+                    </button>
+                  </div>
+                </div>
 
-          <div id="server-client-panel" class="server-client-panel" hidden>
-            <div id="server-client-list" class="server-client-list"></div>
-            <div id="server-client-detail" class="server-client-detail" hidden></div>
-          </div>
-        </div>
-      </section>
+                <div id="server-client-panel" class="server-client-panel" hidden>
+                  <div id="server-client-list" class="server-client-list"></div>
+                  <div id="server-client-detail" class="server-client-detail" hidden></div>
+                </div>
+              </div>
+            </section>
 
-      <section class="panel">
-        <div class="panel-title-row">
-          <h2>订阅主题</h2>
-          <span id="subscription-count" class="panel-metric">0</span>
-        </div>
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>订阅主题</h2>
+                <span id="subscription-count" class="panel-metric">0</span>
+              </div>
 
-        <div class="subscription-editor">
-          <input id="subscription-input" type="text" placeholder="例如：test/topic" />
-          <button id="add-subscription-button" class="secondary-button">添加</button>
-        </div>
+              <div class="subscription-editor">
+                <input id="subscription-input" type="text" placeholder="例如：test/topic" />
+                <button id="add-subscription-button" class="secondary-button">添加</button>
+              </div>
 
-        <div id="subscription-list" class="subscription-list"></div>
-      </section>
+              <div id="subscription-list" class="subscription-list"></div>
+            </section>
           </aside>
 
           <div id="layout-resizer" class="layout-resizer" role="separator" aria-label="调整左右面板宽度" tabindex="0"></div>
 
           <main class="content">
 
-      <section class="panel log-panel">
-        <div class="panel-title-row">
-          <h2>消息日志</h2>
-          <div class="log-controls">
-            <button id="clear-logs-button" class="ghost-button">清空日志</button>
-            <button id="pause-logs-button" class="secondary-button" type="button">暂停</button>
-            <label class="checkbox-field">
-              <input id="auto-scroll-checkbox" type="checkbox" checked>
-              <span>自动滚动</span>
-            </label>
-            <span id="log-count" class="panel-metric">0</span>
-          </div>
-        </div>
+            <section class="panel log-panel">
+              <div class="panel-title-row">
+                <h2>消息日志</h2>
+                <div class="log-controls">
+                  <button id="clear-logs-button" class="ghost-button">清空日志</button>
+                  <button id="pause-logs-button" class="secondary-button" type="button">暂停</button>
+                  <label class="checkbox-field">
+                    <input id="auto-scroll-checkbox" type="checkbox" checked>
+                    <span>自动滚动</span>
+                  </label>
+                  <span id="log-count" class="panel-metric">0</span>
+                </div>
+              </div>
 
-        <div class="filter-bar">
-          <div class="grid-two">
-            <label class="field">
-              <span>主题过滤</span>
-              <select id="filter-topic-select"></select>
-            </label>
+              <div class="filter-bar">
+                <div class="grid-two">
+                  <label class="field">
+                    <span>主题过滤</span>
+                    <select id="filter-topic-select"></select>
+                  </label>
 
-            <label class="field">
-              <span>正则过滤</span>
-              <input id="filter-regex-input" type="text" placeholder="支持用 | 分隔多个表达式" />
-            </label>
-          </div>
-          <p id="filter-hint" class="muted-text">留空时显示全部消息。</p>
-        </div>
+                  <label class="field">
+                    <span>正则过滤</span>
+                    <input id="filter-regex-input" type="text" placeholder="支持用 | 分隔多个表达式" />
+                  </label>
+                </div>
+                <p id="filter-hint" class="muted-text">留空时显示全部消息。</p>
+              </div>
 
-        <div id="log-list" class="log-list"></div>
-      </section>
+              <div id="log-list" class="log-list"></div>
+            </section>
 
-      <section class="panel">
-        <div class="panel-title-row">
-          <h2>消息发布</h2>
-          <span class="muted-text">QoS 1</span>
-        </div>
-        <!-- tab 切换面板 -->
-        <div class="publish-tabs" id="publish-tabs">
-          <button type="button" class="publish-tab active" data-publish-tab="compose">消息发布</button>
-          <button type="button" class="publish-tab" data-publish-tab="history">历史发布</button>
-          <button type="button" class="publish-tab" data-publish-tab="favorites">收藏</button>
-        </div>
+            <section class="panel">
+              <div class="panel-title-row">
+                <h2>消息发布</h2>
+                <span class="muted-text">QoS 1</span>
+              </div>
+              <!-- tab 切换面板 -->
+              <div class="publish-tabs" id="publish-tabs">
+                <button type="button" class="publish-tab active" data-publish-tab="compose">消息发布</button>
+                <button type="button" class="publish-tab" data-publish-tab="history">历史发布</button>
+                <button type="button" class="publish-tab" data-publish-tab="favorites">收藏</button>
+              </div>
 
-        <div id="publish-compose-panel" class="publish-tab-panel active">
-          <div class="grid-two">
-            <label class="field">
-              <span>主题</span>
-              <input id="publish-topic-input" type="text" list="subscription-options" placeholder="输入或复用订阅主题" />
-              <datalist id="subscription-options"></datalist>
-            </label>
+              <div id="publish-compose-panel" class="publish-tab-panel active">
+                <div class="grid-two">
+                  <label class="field">
+                    <span>主题</span>
+                    <input id="publish-topic-input" type="text" list="subscription-options" placeholder="输入或复用订阅主题" />
+                    <datalist id="subscription-options"></datalist>
+                  </label>
 
-            <label class="field">
-              <span>数据类型</span>
-              <select id="publish-type-select">
-                <option value="0">UTF-8 文本</option>
-                <option value="1" selected>JSON 文本</option>
-                <option value="2">原始字符串</option>
-                <option value="3">Base64</option>
-                <option value="4">十六进制</option>
-              </select>
-            </label>
-          </div>
+                  <label class="field">
+                    <span>数据类型</span>
+                    <select id="publish-type-select">
+                      <option value="0">UTF-8 文本</option>
+                      <option value="1" selected>JSON 文本</option>
+                      <option value="2">原始字符串</option>
+                      <option value="3">Base64</option>
+                      <option value="4">十六进制</option>
+                    </select>
+                  </label>
+                </div>
 
-          <label class="field">
-            <span>消息内容</span>
-            <textarea id="publish-message-input" rows="5" placeholder="输入要发送的内容"></textarea>
-          </label>
+                <label class="field">
+                  <span>消息内容</span>
+                  <textarea id="publish-message-input" rows="5" placeholder="输入要发送的内容"></textarea>
+                </label>
 
-          <div class="action-row">
-            <div class="publish-action-buttons">
-              <button id="publish-button" class="primary-button">发送消息</button>
-              <button id="publish-format-button" class="secondary-button" type="button">格式化</button>
-            </div>
-            <p id="publish-hint" class="muted-text">Base64 和十六进制会在主进程转换为二进制载荷。</p>
-          </div>
-        </div>
+                <div class="action-row">
+                  <div class="publish-action-buttons">
+                    <button id="publish-button" class="primary-button">发送消息</button>
+                    <button id="publish-format-button" class="secondary-button" type="button">格式化</button>
+                  </div>
+                  <p id="publish-hint" class="muted-text">Base64 和十六进制会在主进程转换为二进制载荷。</p>
+                </div>
+              </div>
 
-        <div id="publish-history-panel" class="publish-tab-panel">
-          <label class="field publish-history-search">
-            <span>搜索历史命令</span>
-            <input id="publish-history-search-input" type="search" placeholder="支持模糊搜索或正则匹配" />
-          </label>
-          <div id="publish-history-list" class="publish-history-list"></div>
-          <div id="publish-history-load-more-bar" class="publish-history-load-more-bar" hidden>
-            <button id="publish-history-load-more-button" class="publish-history-load-more-button" type="button">
-              下拉加载更多
-            </button>
-          </div>
-        </div>
+              <div id="publish-history-panel" class="publish-tab-panel">
+                <label class="field publish-history-search">
+                  <span>搜索历史命令</span>
+                  <input id="publish-history-search-input" type="search" placeholder="支持模糊搜索或正则匹配" />
+                </label>
+                <div id="publish-history-list" class="publish-history-list"></div>
+                <div id="publish-history-load-more-bar" class="publish-history-load-more-bar" hidden>
+                  <button id="publish-history-load-more-button" class="publish-history-load-more-button" type="button">
+                    下拉加载更多
+                  </button>
+                </div>
+              </div>
 
-        <div id="publish-favorites-panel" class="publish-tab-panel">
-          <label class="field publish-favorites-search">
-            <span>搜索备注</span>
-            <input id="publish-favorites-search-input" type="search" placeholder="支持按备注、主题或消息模糊搜索" />
-          </label>
-          <div id="publish-favorites-list" class="publish-favorites-list"></div>
-        </div>
-      </section>
+              <div id="publish-favorites-panel" class="publish-tab-panel">
+                <label class="field publish-favorites-search">
+                  <span>搜索备注</span>
+                  <input id="publish-favorites-search-input" type="search" placeholder="支持按备注、主题或消息模糊搜索" />
+                </label>
+                <div id="publish-favorites-list" class="publish-favorites-list"></div>
+              </div>
+            </section>
           </main>
         </div>
       </div>
-
+      <!-- JSON 格式化工具 -->
       <div class="tool-view" data-tool-view="json">
         <section class="json-tool-panel">
           <div class="json-tool-header">
@@ -283,7 +301,8 @@
           <div class="json-editor-grid">
             <label class="json-editor-column">
               <span>原始 JSON</span>
-              <textarea id="json-raw-input" spellcheck="false" placeholder='例如：{"name":"mqtt","enabled":true}'></textarea>
+              <textarea id="json-raw-input" spellcheck="false"
+                placeholder='例如：{"name":"mqtt","enabled":true}'></textarea>
             </label>
 
             <div class="json-editor-column">
@@ -296,7 +315,7 @@
           </div>
         </section>
       </div>
-
+      <!-- 进制转换工具 -->
       <div class="tool-view" data-tool-view="converter">
         <section class="placeholder-panel">
           <h2>进制转换工具</h2>
@@ -383,7 +402,7 @@
           </div>
         </section>
       </div>
-
+      <!-- TCP/UDP 网络调试工具 -->
       <div class="tool-view" data-tool-view="network">
         <div class="network-shell">
           <aside class="network-sidebar">
@@ -591,7 +610,7 @@
           </main>
         </div>
       </div>
-
+      <!-- WebSocket 调试工具 -->
       <div class="tool-view" data-tool-view="websocket">
         <div class="websocket-shell">
           <aside class="websocket-sidebar">
@@ -603,7 +622,8 @@
 
               <label class="field">
                 <span>完整 WebSocket 地址</span>
-                <input id="websocket-url-input" type="text" placeholder="ws://192.168.1.10:8080/mqtt 或 wss://23232?a=b" />
+                <input id="websocket-url-input" type="text"
+                  placeholder="ws://192.168.1.10:8080/mqtt 或 wss://23232?a=b" />
               </label>
 
               <div class="grid-two">
@@ -713,7 +733,7 @@
         </div>
       </div>
 
-
+      <!-- 局域网扫描工具 -->
       <div class="tool-view" data-tool-view="lan">
         <section class="lan-scan-panel">
           <div class="lan-scan-header">
@@ -796,6 +816,7 @@
         </section>
       </div>
 
+      <!-- 端口扫描工具 -->
       <div class="tool-view" data-tool-view="lan-port-scan">
         <section class="lan-port-scan-panel">
           <div class="lan-port-scan-header">
@@ -848,11 +869,282 @@
           </div>
         </section>
       </div>
+
+      <!-- 当前的网络连接 开始 -->
+      <div class="tool-view" data-tool-view="network-connection">
+        <section class="placeholder-panel network-connection-panel" style="height: calc(100vh - 40px); display: flex; overflow: hidden;">
+          <div class="network-connection-content" style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
+            <div class="network-actions">
+              <button id="refresh-network-connections" class="primary-button">刷新连接</button>
+              <label class="network-auto-refresh-label">
+                <input type="checkbox" id="network-auto-refresh-checkbox" checked />
+                <span>7秒自动刷新</span>
+                <span id="network-refresh-countdown" class="network-refresh-countdown"></span>
+              </label>
+              <input type="text" id="network-connection-search" class="network-search-input" placeholder="搜索连接..." />
+            </div>
+            
+            <div class="network-table-wrap" style="flex: 1; min-height: 0; overflow: auto;">
+              <table class="network-table">
+                <thead>
+                  <tr>
+                    <th>协议</th>
+                    <th>本地地址</th>
+                    <th>远程地址</th>
+                    <th>进程</th>
+                    <th>程序路径</th>
+                  </tr>
+                </thead>
+                <tbody id="network-connections-table-body">
+                  <tr>
+                    <td colspan="5">点击"刷新连接"获取当前网络连接信息</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+      <!-- 当前的网络连接 结束 -->
+
     </section>
   </div>
 
   <div id="toast" class="toast"></div>
   <script src="./renderer.js"></script>
+  <script>
+    (() => {
+      const ELEVATED_FLAG = '--mqtt-demo-elevated';
+
+      function getNodeRequire() {
+        if (typeof window.require === 'function') return window.require;
+        if (typeof globalThis.require === 'function') return globalThis.require;
+        if (window.nw && typeof window.nw.require === 'function') return window.nw.require;
+        return null;
+      }
+
+      function quotePowerShellString(value) {
+        return `'${String(value).replace(/'/g, "''")}'`;
+      }
+
+      function relaunchAsAdministrator(execFile, currentProcess) {
+        const exePath = currentProcess.execPath;
+        const args = currentProcess.argv
+          .slice(1)
+          .filter((arg) => arg !== ELEVATED_FLAG)
+          .concat(ELEVATED_FLAG);
+        const psArgs = args.map(quotePowerShellString).join(', ');
+        const script = `Start-Process -FilePath ${quotePowerShellString(exePath)} -ArgumentList @(${psArgs}) -Verb RunAs`;
+
+        execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+          windowsHide: true
+        }, (error) => {
+          if (error) {
+            console.warn('管理员权限启动被取消或失败:', error.message || error);
+            return;
+          }
+
+          // 已拉起管理员实例后关闭当前普通权限窗口，避免两个实例同时刷新网络连接。
+          window.close();
+        });
+      }
+
+      function ensureRunAsAdministrator() {
+        const nodeRequire = getNodeRequire();
+        if (!nodeRequire || typeof process === 'undefined' || process.platform !== 'win32') return;
+        if (window.sessionStorage.getItem('admin-relaunch-checked') === '1') return;
+
+        window.sessionStorage.setItem('admin-relaunch-checked', '1');
+
+        const { execFile } = nodeRequire('child_process');
+        const adminCheckScript = [
+          '$identity = [Security.Principal.WindowsIdentity]::GetCurrent();',
+          '$principal = [Security.Principal.WindowsPrincipal]::new($identity);',
+          '$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
+        ].join(' ');
+
+        execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', adminCheckScript], {
+          windowsHide: true
+        }, (error, stdout) => {
+          const isAdministrator = !error && String(stdout).trim().toLowerCase() === 'true';
+          if (!isAdministrator) {
+            // Windows 不允许静默提权，只能通过 UAC 以管理员身份重新启动当前程序。
+            relaunchAsAdministrator(execFile, process);
+          }
+        });
+      }
+
+      ensureRunAsAdministrator();
+    })();
+  </script>
+
+  <script>
+    (() => {
+      const tableBody = document.getElementById('network-connections-table-body');
+      if (!tableBody) return;
+
+      const processPathCache = new Map();
+      let processPathMapPromise = null;
+
+      function getNodeRequire() {
+        if (typeof window.require === 'function') return window.require;
+        if (typeof globalThis.require === 'function') return globalThis.require;
+        if (window.nw && typeof window.nw.require === 'function') return window.nw.require;
+        return null;
+      }
+
+      function parsePowerShellJson(stdout) {
+        const text = String(stdout || '').trim();
+        if (!text) return [];
+        try {
+          const data = JSON.parse(text);
+          return Array.isArray(data) ? data : [data];
+        } catch (error) {
+          console.warn('解析进程路径信息失败:', error);
+          return [];
+        }
+      }
+
+      function parseWmicList(stdout) {
+        const result = [];
+        let current = {};
+
+        for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line) {
+            if (current.ProcessId) result.push(current);
+            current = {};
+            continue;
+          }
+
+          const index = line.indexOf('=');
+          if (index === -1) continue;
+
+          const key = line.slice(0, index);
+          const value = line.slice(index + 1);
+          if (key === 'ProcessId') current.ProcessId = value;
+          if (key === 'ExecutablePath') current.ExecutablePath = value;
+          if (key === 'Name' || key === 'Caption') current.Name = value;
+        }
+
+        if (current.ProcessId) result.push(current);
+        return result;
+      }
+
+      function addProcessPathsToCache(items) {
+        for (const item of items) {
+          if (item && item.ProcessId != null) {
+            // 优先显示完整盘符路径；权限不足或系统进程拿不到路径时，最后保底显示进程名。
+            const displayName = item.ExecutablePath || item.Name || item.ProcessName || item.Caption;
+            if (displayName) {
+              processPathCache.set(String(item.ProcessId), displayName);
+            }
+          }
+        }
+      }
+
+      function loadProcessPathMap() {
+        if (processPathMapPromise) return processPathMapPromise;
+
+        const nodeRequire = getNodeRequire();
+        if (!nodeRequire) {
+          return Promise.resolve(processPathCache);
+        }
+
+        processPathMapPromise = new Promise(async (resolve) => {
+          const { execFile } = nodeRequire('child_process');
+
+          const execFileAsync = (file, args) => new Promise((done) => {
+            execFile(file, args, { windowsHide: true, maxBuffer: 1024 * 1024 * 16 }, (error, stdout) => {
+              done({ error, stdout });
+            });
+          });
+
+          // netstat 只能拿到 PID，程序盘符路径需要从 Win32_Process.ExecutablePath 再查一次。
+          // 不同 Windows 环境可用命令不完全一致，所以按新到旧做兜底。
+          const powerShellCommands = [
+            'Get-CimInstance Win32_Process | Select-Object ProcessId,Name,ExecutablePath | ConvertTo-Json -Compress',
+            'Get-WmiObject Win32_Process | Select-Object ProcessId,Name,ExecutablePath | ConvertTo-Json -Compress'
+          ];
+
+          for (const script of powerShellCommands) {
+            const { error, stdout } = await execFileAsync('powershell.exe', [
+              '-NoProfile',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-Command',
+              script
+            ]);
+
+            if (!error) {
+              addProcessPathsToCache(parsePowerShellJson(stdout));
+              if (processPathCache.size > 0) {
+                resolve(processPathCache);
+                return;
+              }
+            }
+          }
+
+          const { error, stdout } = await execFileAsync('wmic.exe', [
+            'process',
+            'get',
+            'ProcessId,Name,ExecutablePath',
+            '/FORMAT:LIST'
+          ]);
+
+          if (!error) {
+            addProcessPathsToCache(parseWmicList(stdout));
+          } else {
+            console.warn('根据 PID 读取程序盘符路径失败:', error.message || error);
+          }
+
+          resolve(processPathCache);
+        }).finally(() => {
+          // 自动刷新会重绘表格；缓存保留，但允许后续新增 PID 再查询一次。
+          processPathMapPromise = null;
+        });
+
+        return processPathMapPromise;
+      }
+
+      function isEmptyPathCell(cell) {
+        const text = (cell?.textContent || '').trim();
+        return !text || text === '-';
+      }
+
+      async function fillProgramPaths() {
+        const rows = Array.from(tableBody.querySelectorAll('tr'));
+        const pendingRows = rows
+          .map((row) => {
+            const cells = row.querySelectorAll('td');
+            if (cells.length < 6 || !isEmptyPathCell(cells[5])) return null;
+            const pidMatch = (cells[4].textContent || '').match(/PID:\s*(\d+)/i);
+            return pidMatch ? { pathCell: cells[5], pid: pidMatch[1] } : null;
+          })
+          .filter(Boolean);
+
+        if (!pendingRows.length) return;
+
+        const pathMap = await loadProcessPathMap();
+        for (const { pathCell, pid } of pendingRows) {
+          const processPath = pathMap.get(pid);
+          if (processPath) {
+            pathCell.textContent = processPath;
+            pathCell.title = processPath;
+          }
+        }
+      }
+
+      const observer = new MutationObserver(() => {
+        window.clearTimeout(tableBody.dataset.pathFillTimer);
+        // 表格刷新时会批量插入行，稍微延迟可避免重复查询。
+        tableBody.dataset.pathFillTimer = window.setTimeout(fillProgramPaths, 80);
+      });
+
+      observer.observe(tableBody, { childList: true, subtree: true });
+      fillProgramPaths();
+    })();
+  </script>
 </body>
 
 </html>

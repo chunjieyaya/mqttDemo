@@ -806,6 +806,7 @@
                     <th>设备类型</th>
                     <th>IP 地址</th>
                     <th>MAC 地址</th>
+                    <th>开放端口</th>
                     <th>操作</th>
                   </tr>
                 </thead>
@@ -872,7 +873,7 @@
 
       <!-- 当前的网络连接 开始 -->
       <div class="tool-view" data-tool-view="network-connection">
-        <section class="placeholder-panel network-connection-panel" style="height: calc(100vh - 40px); display: flex; overflow: hidden;">
+        <section class="placeholder-panel network-connection-panel" style="height: calc(100vh - 40px - var(--workspace-bottom-gap)); display: flex; overflow: hidden;">
           <div class="network-connection-content" style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
             <div class="network-actions">
               <button id="refresh-network-connections" class="primary-button">刷新连接</button>

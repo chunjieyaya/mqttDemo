@@ -2131,14 +2131,23 @@ function normalizeLanScanDevices(devices) {
 
   return sortLanScanDevices(devices
     .filter((item) => item && typeof item === "object")
-    .map((item) => ({
-      hostname: String(item.hostname || "未解析"),
-      type: String(item.type || "未知设备"),
-      ip: String(item.ip || ""),
-      mac: String(item.mac || ""),
-      isNew: Boolean(item.isNew),
-      discoveredAt: String(item.discoveredAt || ""),
-    }))
+    .map((item) => {
+      const openPorts = Array.isArray(item.openPorts)
+        ? [...new Set(item.openPorts.map((port) => Number(port)).filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535))].sort((a, b) => a - b)
+        : [];
+
+      return {
+        hostname: String(item.hostname || "未解析"),
+        type: String(item.type || "未知设备"),
+        ip: String(item.ip || ""),
+        mac: String(item.mac || ""),
+        isNew: Boolean(item.isNew),
+        discoveredAt: String(item.discoveredAt || ""),
+        openPorts,
+        portStatus: String(item.portStatus || ""),
+        scanPort: String(item.scanPort ?? ""),
+      };
+    })
     .filter((item) => item.ip));
 }
 

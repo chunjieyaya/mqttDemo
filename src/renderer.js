@@ -4157,6 +4157,11 @@ function applyLanScanPayload(payload) {
 }
 
 function normalizeLanDevice(device) {
+  const openPorts = Array.isArray(device?.openPorts)
+    ? [...new Set(device.openPorts.map((port) => Number(port)).filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535))].sort((a, b) => a - b)
+    : [];
+  const scanPort = String(device?.scanPort ?? "").trim();
+
   return {
     hostname: String(device?.hostname || "未解析"),
     type: String(device?.type || "未知设备"),
@@ -4164,6 +4169,9 @@ function normalizeLanDevice(device) {
     mac: String(device?.mac || ""),
     isNew: Boolean(device?.isNew),
     discoveredAt: String(device?.discoveredAt || ""),
+    openPorts,
+    portStatus: String(device?.portStatus || ""),
+    scanPort,
   };
 }
 
@@ -4218,6 +4226,11 @@ async function handleLanPortScanStart() {
       const isOpen = await checkPortOpen(device.ip, port);
       device.portStatus = isOpen ? "open" : "closed";
       device.scanPort = port;
+      // 指定端口扫描也写入 openPorts，设备列表的“开放端口”列才能立即展示扫描结果。
+      const previousOpenPorts = Array.isArray(device.openPorts) ? device.openPorts : [];
+      device.openPorts = isOpen
+        ? [...new Set([...previousOpenPorts, port])].sort((a, b) => a - b)
+        : previousOpenPorts.filter((openPort) => Number(openPort) !== port);
       renderLanScan();
     }
 
@@ -4410,7 +4423,7 @@ function renderLanScan() {
   });
 
   if (!filteredDevices.length) {
-    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="5">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
+    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="6">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
     return;
   }
 
@@ -4429,6 +4442,7 @@ function renderLanScan() {
         <td>${escapeHtml(device.type)}</td>
         <td>${escapeHtml(device.ip)}</td>
         <td>${escapeHtml(device.mac || "未知")}</td>
+        <td class="lan-open-ports-cell">${getLanDevicePortCellHtml(device, scanProgress)}</td>
         <td class="lan-scan-actions">
           <button type="button" class="lan-scan-port-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="scan">
             ${isScanningThisIp ? "停止" : "扫描"}
@@ -4443,6 +4457,36 @@ function renderLanScan() {
       </tr>
     `;
   }).join("");
+}
+
+function getLanDevicePortCellHtml(device, scanProgress) {
+  if (scanProgress) {
+    const openPorts = scanProgress.openPorts || [];
+    return openPorts.length
+      ? `<span class="lan-port-open-cell">${escapeHtml(formatLanOpenPorts(openPorts))}</span>`
+      : '<span class="lan-port-scanning">扫描中</span>';
+  }
+
+  const openPorts = Array.isArray(device.openPorts) ? device.openPorts : [];
+  if (openPorts.length) {
+    const openPortsText = formatLanOpenPorts(openPorts);
+    return `<span class="lan-port-open-cell" title="${escapeHtml(openPortsText)}">${escapeHtml(openPortsText)}</span>`;
+  }
+
+  if (device.portStatus === "closed") {
+    return '<span class="lan-port-closed-cell">未开放</span>';
+  }
+
+  return '<span class="lan-port-unscanned">未扫描</span>';
+}
+
+function formatLanOpenPorts(ports) {
+  return ports
+    .map((port) => Number(port))
+    .filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535)
+    .filter((port, index, validPorts) => validPorts.indexOf(port) === index)
+    .sort((a, b) => a - b)
+    .join(", ");
 }
 
 function getLanScanSummaryText() {
@@ -4474,7 +4518,7 @@ function getFilteredLanDevices() {
       return true;
     }
 
-    return `${device.hostname} ${device.ip} ${device.mac} ${device.type}`.toLowerCase().includes(search);
+    return `${device.hostname} ${device.ip} ${device.mac} ${device.type} ${formatLanOpenPorts(device.openPorts || [])}`.toLowerCase().includes(search);
   });
 }
 
@@ -4628,7 +4672,8 @@ function ipv4ToNumber(ip) {
 }
 
 function serializeLanDevice(device) {
-  return `${device.hostname} ${device.type} ${device.ip} ${device.mac || ""}`.trim();
+  const openPortsText = formatLanOpenPorts(device.openPorts || []);
+  return `${device.hostname} ${device.type} ${device.ip} ${device.mac || ""} ${openPortsText ? `开放端口 ${openPortsText}` : ""}`.trim();
 }
 
 function handleJsonFormatInput() {

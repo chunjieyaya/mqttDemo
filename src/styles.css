@@ -25,6 +25,7 @@
   --shadow: 0 20px 44px rgba(20, 32, 30, 0.1);
   --sidebar-width: 360px;
   --tool-rail-width: 188px;
+  --workspace-bottom-gap: 28px;
 }
 
 * {
@@ -186,8 +187,8 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  min-height: calc(100vh - 120px);
-  max-height: calc(100vh - 36px);
+  min-height: calc(100vh - 120px - var(--workspace-bottom-gap));
+  max-height: calc(100vh - 36px - var(--workspace-bottom-gap));
   padding: 32px;
   border: 1px dashed rgba(39, 54, 51, 0.18);
   border-radius: 18px;
@@ -530,7 +531,9 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: calc(100vh - 36px);
+  height: calc(100vh - 28px - var(--workspace-bottom-gap));
+  min-height: 0;
+  overflow: hidden;
 }
 
 .lan-scan-header {
@@ -659,7 +662,10 @@ textarea {
 }
 
 .lan-list-panel {
-  min-height: 420px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -728,9 +734,11 @@ textarea {
 }
 
 .lan-table-wrap {
-  max-height: calc(100vh - 420px);
-  min-height: 320px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: var(--workspace-bottom-gap);
   overflow: auto;
+  scroll-padding-bottom: var(--workspace-bottom-gap);
 }
 
 .lan-table {
@@ -812,6 +820,24 @@ textarea {
 .lan-port-open-cell,
 .lan-port-closed-cell {
   white-space: nowrap;
+}
+
+.lan-open-ports-cell {
+  min-width: 140px;
+  max-width: 260px;
+  white-space: normal;
+}
+
+.lan-open-ports-cell .lan-port-open-cell {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.lan-port-unscanned {
+  color: var(--muted);
 }
 
 .lan-port-scanning {
@@ -1018,6 +1044,8 @@ body.is-resizing-layout {
   gap: 20px;
   min-width: 0;
   min-height: 0;
+  padding-bottom: var(--workspace-bottom-gap);
+  overflow-y: auto;
 }
 
 .brand-card,
@@ -2539,6 +2567,7 @@ body.is-resizing-layout {
   --radius: 8px;
   --sidebar-width: 372px;
   --tool-rail-width: 196px;
+  --workspace-bottom-gap: 28px;
 }
 
 html,
@@ -3124,7 +3153,7 @@ button {
 .json-tool-panel,
 .lan-scan-panel,
 .placeholder-panel {
-  min-height: calc(100vh - 28px);
+  min-height: 0;
 }
 
 .json-tool-panel {
@@ -3188,6 +3217,9 @@ button {
 
 .lan-scan-panel {
   gap: 14px;
+  height: calc(100vh - 28px - var(--workspace-bottom-gap));
+  padding-bottom: 0;
+  overflow: hidden;
 }
 
 .lan-scan-header {
@@ -3248,7 +3280,8 @@ button {
 }
 
 .lan-list-panel {
-  min-height: 430px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -3272,7 +3305,10 @@ button {
 }
 
 .lan-table-wrap {
-  max-height: calc(100vh - 398px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding-bottom: var(--workspace-bottom-gap);
 }
 
 .lan-table {
@@ -3357,6 +3393,8 @@ button {
   gap: 14px;
   min-width: 0;
   min-height: 0;
+  padding-bottom: var(--workspace-bottom-gap);
+  overflow-y: auto;
 }
 
 .websocket-content {
@@ -3365,6 +3403,8 @@ button {
   gap: 14px;
   min-width: 0;
   min-height: 0;
+  padding-bottom: var(--workspace-bottom-gap);
+  overflow-y: auto;
 }
 
 .network-content .log-panel {

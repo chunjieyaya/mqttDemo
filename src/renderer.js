@@ -1,4 +1,5 @@
 const NETWORK_AUTO_REFRESH_SECONDS = 7;
+const LAN_PORT_SCAN_PROTOCOLS = ["TCP", "UDP"];
 
 const state = {
   isConnected: false,
@@ -67,7 +68,7 @@ const state = {
     singlePortScanProgress: null, // 单个IP端口扫描进度
     portSearch: "", // 端口搜索结果搜索关键词
     currentScanIp: null, // 当前正在扫描的IP
-    scannedPorts: [], // 已扫描的开放端口列表
+    scannedPorts: [], // 已扫描的开放端口/协议列表
     stopScan: false, // 停止扫描标志
   },
 };
@@ -4182,9 +4183,7 @@ function applyLanScanPayload(payload) {
 }
 
 function normalizeLanDevice(device) {
-  const openPorts = Array.isArray(device?.openPorts)
-    ? [...new Set(device.openPorts.map((port) => Number(port)).filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535))].sort((a, b) => a - b)
-    : [];
+  const openPorts = normalizeLanOpenPortEntries(device?.openPorts);
   const scanPort = String(device?.scanPort ?? "").trim();
 
   return {
@@ -4248,21 +4247,32 @@ async function handleLanPortScanStart() {
 
     for (let i = 0; i < state.lanScan.devices.length; i++) {
       const device = state.lanScan.devices[i];
-      const isOpen = await checkPortOpen(device.ip, port);
-      device.portStatus = isOpen ? "open" : "closed";
-      device.scanPort = port;
-      // 指定端口扫描也写入 openPorts，设备列表的“开放端口”列才能立即展示扫描结果。
-      const previousOpenPorts = Array.isArray(device.openPorts) ? device.openPorts : [];
-      device.openPorts = isOpen
-        ? [...new Set([...previousOpenPorts, port])].sort((a, b) => a - b)
-        : previousOpenPorts.filter((openPort) => Number(openPort) !== port);
+      const results = await Promise.all(
+        LAN_PORT_SCAN_PROTOCOLS.map(async (protocol) => ({
+          port,
+          protocol,
+          isOpen: await checkPortOpen(device.ip, port, protocol),
+        }))
+      );
+      const openedEntries = results
+        .filter((result) => result.isOpen)
+        .map((result) => createLanOpenPortEntry(result.port, result.protocol));
+
+      device.portStatus = openedEntries.length ? "open" : "closed";
+      device.scanPort = `${port}/TCP+UDP`;
+      // 指定端口扫描会覆盖这个端口的 TCP/UDP 旧结果，再合并新结果，避免协议状态残留。
+      const previousOpenPorts = normalizeLanOpenPortEntries(device.openPorts);
+      device.openPorts = normalizeLanOpenPortEntries([
+        ...previousOpenPorts.filter((openPort) => openPort.port !== port),
+        ...openedEntries,
+      ]);
       renderLanScan();
     }
 
     state.lanScan.isPortScanning = false;
     renderLanScan();
     const openCount = state.lanScan.devices.filter(d => d.portStatus === "open").length;
-    showToast(`端口扫描完成，发现 ${openCount} 台设备开放端口 ${port}`);
+    showToast(`端口扫描完成，发现 ${openCount} 台设备开放 TCP/UDP 端口 ${port}`);
   } catch (error) {
     state.lanScan.isPortScanning = false;
     renderLanScan();
@@ -4270,8 +4280,8 @@ async function handleLanPortScanStart() {
   }
 }
 
-function checkPortOpen(ip, port) {
-  return window.mqttApi.checkPortOpen(ip, port);
+function checkPortOpen(ip, port, protocol = "TCP") {
+  return window.mqttApi.checkPortOpen(ip, port, protocol);
 }
 
 function handleLanDeviceTableClick(event) {
@@ -4299,15 +4309,23 @@ function handleLanDeviceTableClick(event) {
   } else if (action === "detail") {
     // 查看上次扫描结果
     const device = state.lanScan.devices.find(d => d.ip === ip);
-    if (device && device.openPorts && device.openPorts.length > 0) {
-      showLanPortScanPage(ip, device.openPorts);
+    const openPorts = normalizeLanOpenPortEntries(device?.openPorts);
+    if (openPorts.length > 0) {
+      showLanPortScanPage(ip, openPorts);
     } else {
       showToast("该设备暂无扫描结果", true);
     }
   }
 }
 
+/**
+ * 处理局域网单个IP的端口扫描
+ * @param {string} ip - 要扫描的目标IP地址
+ * @description 扫描指定IP的21-65535端口范围，TCP/UDP 都会检测并按协议区分
+ *              每次并发扫描200个端口，实时更新进度显示
+ */
 async function handleLanSingleIpPortScan(ip) {
+  // 检查是否已有端口扫描正在进行，防止重复扫描
   if (state.lanScan.isScanningPort) {
     showToast("正在扫描其他IP，请稍候", true);
     return;
@@ -4316,12 +4334,13 @@ async function handleLanSingleIpPortScan(ip) {
   // 端口范围：21 到 65535
   const startPort = 21;
   const endPort = 65535;
-  const total = endPort - startPort + 1;
+  const total = (endPort - startPort + 1) * LAN_PORT_SCAN_PROTOCOLS.length;
 
-  // 重置停止标志
+  // 重置停止标志，确保新扫描不受之前停止操作影响
   state.lanScan.stopScan = false;
 
   try {
+    // 标记当前正在扫描的IP
     state.lanScan.isScanningPort = ip;
     // 立即初始化进度对象，确保渲染时能显示进度
     state.lanScan.singlePortScanProgress = {
@@ -4352,26 +4371,31 @@ async function handleLanSingleIpPortScan(ip) {
         batch.push(port + i);
       }
 
+      const checks = batch.flatMap((p) => (
+        LAN_PORT_SCAN_PROTOCOLS.map((protocol) => ({ port: p, protocol }))
+      ));
+
       const results = await Promise.all(
-        batch.map(async (p) => {
-          const isOpen = await window.mqttApi.checkPortOpen(ip, p);
-          return { port: p, isOpen };
+        checks.map(async ({ port: p, protocol }) => {
+          const isOpen = await checkPortOpen(ip, p, protocol);
+          return { port: p, protocol, isOpen };
         })
       );
 
-      results.forEach(({ port: p, isOpen }) => {
+      results.forEach(({ port: p, protocol, isOpen }) => {
         if (isOpen) {
-          openPorts.push(p);
+          openPorts.push(createLanOpenPortEntry(p, protocol));
         }
       });
 
       // 更新进度显示
-      const scanned = Math.min(port + concurrency - startPort, total);
+      const scannedPorts = Math.min(port + concurrency - startPort, endPort - startPort + 1);
+      const scanned = Math.min(scannedPorts * LAN_PORT_SCAN_PROTOCOLS.length, total);
       state.lanScan.singlePortScanProgress = {
         ip,
         scanned,
         total,
-        openPorts: [...openPorts],
+        openPorts: normalizeLanOpenPortEntries(openPorts),
       };
       renderLanScan();
     }
@@ -4379,23 +4403,24 @@ async function handleLanSingleIpPortScan(ip) {
     // 更新设备信息
     const deviceIndex = state.lanScan.devices.findIndex(d => d.ip === ip);
     if (deviceIndex !== -1) {
-      state.lanScan.devices[deviceIndex].openPorts = openPorts;
-      state.lanScan.devices[deviceIndex].portStatus = openPorts.length > 0 ? "open" : "closed";
-      state.lanScan.devices[deviceIndex].scanPort = openPorts.length > 0 ? openPorts.join(",") : 0;
+      const normalizedOpenPorts = normalizeLanOpenPortEntries(openPorts);
+      state.lanScan.devices[deviceIndex].openPorts = normalizedOpenPorts;
+      state.lanScan.devices[deviceIndex].portStatus = normalizedOpenPorts.length > 0 ? "open" : "closed";
+      state.lanScan.devices[deviceIndex].scanPort = normalizedOpenPorts.length > 0 ? formatLanOpenPorts(normalizedOpenPorts) : 0;
     }
 
     state.lanScan.isScanningPort = null;
     state.lanScan.singlePortScanProgress = null;
     // 保存扫描结果到状态
     state.lanScan.currentScanIp = ip;
-    state.lanScan.scannedPorts = [...openPorts];
+    state.lanScan.scannedPorts = normalizeLanOpenPortEntries(openPorts);
     renderLanScan();
 
     // 跳转到端口扫描结果页面
-    showLanPortScanPage(ip, openPorts);
+    showLanPortScanPage(ip, state.lanScan.scannedPorts);
 
-    if (openPorts.length > 0) {
-      showToast(`${ip} 扫描完成，发现 ${openPorts.length} 个开放端口`);
+    if (state.lanScan.scannedPorts.length > 0) {
+      showToast(`${ip} 扫描完成，发现 ${state.lanScan.scannedPorts.length} 个开放端口/协议`);
     } else {
       showToast(`${ip} 扫描完成，未发现开放端口`);
     }
@@ -4473,7 +4498,7 @@ function renderLanScan() {
             ${isScanningThisIp ? "停止" : "扫描"}
           </button>
           ${scanProgressText ? `<span class="lan-scan-inline-progress">${escapeHtml(scanProgressText)}</span>` : ""}
-          ${device.openPorts && device.openPorts.length > 0 ? `
+          ${normalizeLanOpenPortEntries(device.openPorts).length > 0 ? `
             <button type="button" class="lan-scan-detail-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="detail">
               详情
             </button>
@@ -4486,13 +4511,13 @@ function renderLanScan() {
 
 function getLanDevicePortCellHtml(device, scanProgress) {
   if (scanProgress) {
-    const openPorts = scanProgress.openPorts || [];
+    const openPorts = normalizeLanOpenPortEntries(scanProgress.openPorts);
     return openPorts.length
       ? `<span class="lan-port-open-cell">${escapeHtml(formatLanOpenPorts(openPorts))}</span>`
       : '<span class="lan-port-scanning">扫描中</span>';
   }
 
-  const openPorts = Array.isArray(device.openPorts) ? device.openPorts : [];
+  const openPorts = normalizeLanOpenPortEntries(device.openPorts);
   if (openPorts.length) {
     const openPortsText = formatLanOpenPorts(openPorts);
     return `<span class="lan-port-open-cell" title="${escapeHtml(openPortsText)}">${escapeHtml(openPortsText)}</span>`;
@@ -4506,11 +4531,8 @@ function getLanDevicePortCellHtml(device, scanProgress) {
 }
 
 function formatLanOpenPorts(ports) {
-  return ports
-    .map((port) => Number(port))
-    .filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535)
-    .filter((port, index, validPorts) => validPorts.indexOf(port) === index)
-    .sort((a, b) => a - b)
+  return normalizeLanOpenPortEntries(ports)
+    .map((entry) => `${entry.port}/${entry.protocol}`)
     .join(", ");
 }
 
@@ -4545,6 +4567,50 @@ function getFilteredLanDevices() {
 
     return `${device.hostname} ${device.ip} ${device.mac} ${device.type} ${formatLanOpenPorts(device.openPorts || [])}`.toLowerCase().includes(search);
   });
+}
+
+function normalizeLanOpenPortEntries(openPorts) {
+  if (!Array.isArray(openPorts)) {
+    return [];
+  }
+
+  const seen = new Set();
+  return openPorts
+    .map((entry) => normalizeLanOpenPortEntry(entry))
+    .filter(Boolean)
+    .filter((entry) => {
+      const key = `${entry.protocol}:${entry.port}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.port - b.port || a.protocol.localeCompare(b.protocol));
+}
+
+function normalizeLanOpenPortEntry(entry) {
+  const port = typeof entry === "object" && entry !== null ? Number(entry.port) : Number(entry);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+
+  return createLanOpenPortEntry(
+    port,
+    typeof entry === "object" && entry !== null ? entry.protocol : "TCP"
+  );
+}
+
+function createLanOpenPortEntry(port, protocol = "TCP") {
+  return {
+    port: Number(port),
+    // 旧版扫描只有端口号，兼容时按原来的 TCP 语义补齐协议。
+    protocol: normalizeLanPortProtocol(protocol),
+  };
+}
+
+function normalizeLanPortProtocol(protocol) {
+  return /^UDP$/i.test(String(protocol || "")) ? "UDP" : "TCP";
 }
 
 // 常见端口号对应的服务名称
@@ -4585,7 +4651,7 @@ function showLanPortScanPage(ip, openPorts) {
 
   // 更新状态
   state.lanScan.currentScanIp = ip;
-  state.lanScan.scannedPorts = openPorts || [];
+  state.lanScan.scannedPorts = normalizeLanOpenPortEntries(openPorts);
 
   // 渲染端口扫描结果页面
   renderLanPortScan();
@@ -4608,7 +4674,7 @@ function renderLanPortScan() {
   }
 
   const ip = state.lanScan.currentScanIp || "-";
-  const openPorts = state.lanScan.scannedPorts || [];
+  const openPorts = normalizeLanOpenPortEntries(state.lanScan.scannedPorts);
   const search = state.lanScan.portSearch.toLowerCase();
 
   // 更新统计信息
@@ -4625,10 +4691,12 @@ function renderLanPortScan() {
   }
 
   // 过滤端口列表
-  const filteredPorts = openPorts.filter((port) => {
+  const filteredPorts = openPorts.filter((entry) => {
     if (!search) return true;
-    const serviceName = getServiceName(port).toLowerCase();
-    return String(port).includes(search) || serviceName.includes(search);
+    const serviceName = getServiceName(entry.port).toLowerCase();
+    return String(entry.port).includes(search)
+      || entry.protocol.toLowerCase().includes(search)
+      || serviceName.includes(search);
   });
 
   // 渲染端口列表
@@ -4637,13 +4705,13 @@ function renderLanPortScan() {
     return;
   }
 
-  elements.lanPortScanTableBody.innerHTML = filteredPorts.map((port) => {
-    const serviceName = getServiceName(port);
+  elements.lanPortScanTableBody.innerHTML = filteredPorts.map((entry) => {
+    const serviceName = getServiceName(entry.port);
     return `
       <tr>
-        <td><strong>${port}</strong></td>
+        <td><strong>${entry.port}</strong></td>
         <td class="lan-port-service-name">${escapeHtml(serviceName)}</td>
-        <td class="lan-port-protocol">TCP</td>
+        <td class="lan-port-protocol">${escapeHtml(entry.protocol)}</td>
         <td class="lan-port-status-open">开放</td>
       </tr>
     `;

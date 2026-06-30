@@ -45,6 +45,7 @@ const MAX_LAN_SCAN_HOSTS = 512;
 const LAN_SCAN_CONCURRENCY = 48;
 const NETWORK_BATCH_SEND_CONCURRENCY = 32;
 const TCP_BATCH_CONNECT_TIMEOUT = 1800;
+const LAN_PORT_SCAN_TIMEOUT = 300;
 const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
 const PROCESS_COMMAND_CACHE_MS = 60 * 1000;
 
@@ -1700,35 +1701,14 @@ class MqttService {
     return { sent: targets.length, total: targets.length, failed: 0 };
   }
 
-  // 检测指定 IP 的 TCP 端口是否开放，用于局域网端口扫描。
-  async checkPortOpen(ip, port) {
-    return new Promise((resolve) => {
-      const timeout = 300; // 减少超时时间，加快扫描速度
-      const socket = new net.Socket();
-      socket.setTimeout(timeout);
+  // 检测指定 IP 的端口是否开放，用于局域网端口扫描。
+  async checkPortOpen(ip, port, protocol = "tcp") {
+    const normalizedProtocol = normalizeLanPortProtocol(protocol);
+    if (normalizedProtocol === "UDP") {
+      return checkUdpPortOpen(ip, port);
+    }
 
-      const cleanup = () => {
-        socket.removeAllListeners();
-        socket.destroy();
-      };
-
-      socket.on('connect', () => {
-        cleanup();
-        resolve(true);
-      });
-
-      socket.on('timeout', () => {
-        cleanup();
-        resolve(false);
-      });
-
-      socket.on('error', () => {
-        cleanup();
-        resolve(false);
-      });
-
-      socket.connect(port, ip);
-    });
+    return checkTcpPortOpen(ip, port);
   }
 
   // 扫描指定 IP 段的局域网设备，并推送进度和最终结果。
@@ -2139,9 +2119,7 @@ function normalizeLanScanDevices(devices) {
   return sortLanScanDevices(devices
     .filter((item) => item && typeof item === "object")
     .map((item) => {
-      const openPorts = Array.isArray(item.openPorts)
-        ? [...new Set(item.openPorts.map((port) => Number(port)).filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535))].sort((a, b) => a - b)
-        : [];
+      const openPorts = normalizeLanOpenPortEntries(item.openPorts);
 
       return {
         hostname: String(item.hostname || "未解析"),
@@ -2156,6 +2134,39 @@ function normalizeLanScanDevices(devices) {
       };
     })
     .filter((item) => item.ip));
+}
+
+function normalizeLanOpenPortEntries(openPorts) {
+  if (!Array.isArray(openPorts)) {
+    return [];
+  }
+
+  const seen = new Set();
+  return openPorts
+    .map((entry) => normalizeLanOpenPortEntry(entry))
+    .filter(Boolean)
+    .filter((entry) => {
+      const key = `${entry.protocol}:${entry.port}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.port - b.port || a.protocol.localeCompare(b.protocol));
+}
+
+function normalizeLanOpenPortEntry(entry) {
+  const port = typeof entry === "object" && entry !== null ? Number(entry.port) : Number(entry);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+
+  return {
+    port,
+    // 旧缓存里 openPorts 只有端口号，历史结果按之前的 TCP 扫描语义展示。
+    protocol: normalizeLanPortProtocol(typeof entry === "object" && entry !== null ? entry.protocol : "TCP"),
+  };
 }
 
 // 规范化网络目标模式，未知值统一回退到单地址模式。
@@ -2227,6 +2238,74 @@ async function runConcurrent(items, limit, worker) {
   });
 
   await Promise.all(workers);
+}
+
+function normalizeLanPortProtocol(protocol) {
+  return /^UDP$/i.test(String(protocol || "")) ? "UDP" : "TCP";
+}
+
+function checkTcpPortOpen(ip, port) {
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    socket.setTimeout(LAN_PORT_SCAN_TIMEOUT);
+
+    const cleanup = () => {
+      socket.removeAllListeners();
+      socket.destroy();
+    };
+
+    socket.once("connect", () => {
+      cleanup();
+      resolve(true);
+    });
+
+    socket.once("timeout", () => {
+      cleanup();
+      resolve(false);
+    });
+
+    socket.once("error", () => {
+      cleanup();
+      resolve(false);
+    });
+
+    socket.connect(port, ip);
+  });
+}
+
+function checkUdpPortOpen(ip, port) {
+  return new Promise((resolve) => {
+    const socket = dgram.createSocket("udp4");
+    const payload = Buffer.from("mqtt-demo-port-scan");
+    let settled = false;
+    let timer = null;
+
+    const finish = (isOpen) => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      socket.removeAllListeners();
+      closeUdpSocket(socket).finally(() => resolve(isOpen));
+    };
+
+    socket.once("message", () => finish(true));
+    socket.once("error", () => finish(false));
+
+    socket.bind(0, () => {
+      // UDP 没有握手，只有收到目标服务响应才判定开放；超时不把端口算作开放，避免误报。
+      timer = setTimeout(() => finish(false), LAN_PORT_SCAN_TIMEOUT);
+      socket.send(payload, Number(port), String(ip), (error) => {
+        if (error) {
+          finish(false);
+        }
+      });
+    });
+  });
 }
 
 // 扫描单个局域网主机，尝试获取主机名、MAC 和设备类型。
@@ -3283,8 +3362,8 @@ function registerIpcHandlers() {
     return mqttService.scanLan(String(ipRange || "").trim());
   });
 
-  ipcMain.handle("lan-scan:check-port", async (_event, ip, port) => {
-    return mqttService.checkPortOpen(ip, port);
+  ipcMain.handle("lan-scan:check-port", async (_event, ip, port, protocol) => {
+    return mqttService.checkPortOpen(ip, port, protocol);
   });
 
   ipcMain.handle("network:get-connections", async () => {

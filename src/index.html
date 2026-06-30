@@ -806,7 +806,7 @@
                     <th>设备类型</th>
                     <th>IP 地址</th>
                     <th>MAC 地址</th>
-                    <th>开放端口</th>
+                    <th>开放端口/协议</th>
                     <th>操作</th>
                   </tr>
                 </thead>
@@ -823,7 +823,7 @@
           <div class="lan-port-scan-header">
             <div>
               <h2 id="lan-port-scan-title">端口扫描结果</h2>
-              <p id="lan-port-scan-summary" class="muted-text">扫描指定 IP 的所有开放端口</p>
+              <p id="lan-port-scan-summary" class="muted-text">扫描指定 IP 的 TCP/UDP 开放端口</p>
             </div>
             <button id="lan-port-scan-back-button" class="secondary-button" type="button">返回设备列表</button>
           </div>
@@ -834,7 +834,7 @@
               <strong id="lan-port-scan-ip">-</strong>
             </div>
             <div class="lan-stat-card">
-              <span>开放端口数</span>
+              <span>开放端口/协议数</span>
               <strong id="lan-port-scan-open-count">0</strong>
             </div>
             <div class="lan-stat-card">
@@ -847,10 +847,10 @@
             <div class="lan-list-toolbar">
               <div>
                 <h3>开放端口列表</h3>
-                <p class="muted-text">显示该 IP 上所有开放的端口及其服务类型</p>
+                <p class="muted-text">显示该 IP 上所有开放的 TCP/UDP 端口及其服务类型</p>
               </div>
               <div class="lan-list-controls">
-                <input id="lan-port-search-input" type="search" placeholder="搜索端口号或服务名" />
+                <input id="lan-port-search-input" type="search" placeholder="搜索端口号 / 协议 / 服务名" />
               </div>
             </div>
 

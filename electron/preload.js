@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld("mqttApi", {
   stopWebSocketServer: () => ipcRenderer.invoke("websocket:stop-server"),
   sendWebSocketServer: (payload) => ipcRenderer.invoke("websocket:send-server", payload),
   startLanScan: (ipRange) => ipcRenderer.invoke("lan-scan:start", ipRange),
-  checkPortOpen: (ip, port) => ipcRenderer.invoke("lan-scan:check-port", ip, port),
+  checkPortOpen: (ip, port, protocol) => ipcRenderer.invoke("lan-scan:check-port", ip, port, protocol),
   saveFavorites: (favorites) => ipcRenderer.invoke("favorites:save", favorites),
   notifyRendererReady: () => ipcRenderer.send("app:renderer-ready"),
   onTrayThemeColor: (handler) => {

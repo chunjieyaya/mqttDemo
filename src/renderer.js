@@ -1,3 +1,5 @@
+const NETWORK_AUTO_REFRESH_SECONDS = 7;
+
 const state = {
   isConnected: false,
   isServerRunning: false,
@@ -672,6 +674,7 @@ function handleToolNavClick(event) {
 
   state.activeTool = button.dataset.tool || "mqtt";
   renderActiveTool();
+  syncNetworkAutoRefreshTimer();
 
   // 切换到网络连接工具时，自动加载数据
   if (state.activeTool === "network-connection") {
@@ -684,6 +687,7 @@ function handleGlobalShortcuts(event) {
     event.preventDefault();
     state.activeTool = "lan";
     renderActiveTool();
+    syncNetworkAutoRefreshTimer();
     elements.lanIpRangeInput?.focus();
   }
 }
@@ -774,6 +778,7 @@ async function bootstrap() {
     await window.mqttApi.updateConfig(getConnectionPayload());
   }
   renderAll();
+  syncNetworkAutoRefreshTimer();
   window.mqttApi.notifyRendererReady?.();
 }
 
@@ -5158,7 +5163,7 @@ async function handleRefreshNetworkConnections() {
 
     const networkInfo = await window.mqttApi.getNetworkConnections();
     state.networkConnectionsData = networkInfo.connections || [];
-    state.networkRefreshCountdownValue = 7;
+    state.networkRefreshCountdownValue = NETWORK_AUTO_REFRESH_SECONDS;
     renderNetworkConnection();
   } catch (error) {
     showToast(error.message || "获取网络连接信息失败", true);
@@ -5173,26 +5178,41 @@ async function handleRefreshNetworkConnections() {
 }
 
 function handleNetworkAutoRefreshToggle() {
-  if (elements.networkAutoRefreshCheckbox.checked) {
-    state.networkRefreshCountdownValue = 7;
-    startNetworkAutoRefresh();
-  } else {
-    stopNetworkAutoRefresh();
-  }
+  syncNetworkAutoRefreshTimer();
   renderNetworkConnection();
 }
 
 function startNetworkAutoRefresh() {
+  if (state.networkAutoRefreshTimer) {
+    renderNetworkConnection();
+    return;
+  }
+
+  // 复选框默认勾选时也需要初始化倒计时，否则只有手动切换后才会开始刷新。
   stopNetworkAutoRefresh();
-  state.networkRefreshCountdownValue = 7;
+  state.networkRefreshCountdownValue = NETWORK_AUTO_REFRESH_SECONDS;
+
   state.networkAutoRefreshTimer = setInterval(() => {
     state.networkRefreshCountdownValue--;
     if (state.networkRefreshCountdownValue <= 0) {
-      state.networkRefreshCountdownValue = 7;
+      state.networkRefreshCountdownValue = NETWORK_AUTO_REFRESH_SECONDS;
       handleRefreshNetworkConnections();
     }
     renderNetworkConnection();
   }, 1000);
+  renderNetworkConnection();
+}
+
+function syncNetworkAutoRefreshTimer() {
+  const shouldAutoRefresh = state.activeTool === "network-connection"
+    && Boolean(elements.networkAutoRefreshCheckbox?.checked);
+
+  if (shouldAutoRefresh) {
+    startNetworkAutoRefresh();
+    return;
+  }
+
+  stopNetworkAutoRefresh();
 }
 
 function stopNetworkAutoRefresh() {

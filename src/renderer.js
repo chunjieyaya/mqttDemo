@@ -675,7 +675,7 @@ function handleToolNavClick(event) {
 
   // 切换到网络连接工具时，自动加载数据
   if (state.activeTool === "network-connection") {
-    loadNetworkConnections();
+    handleRefreshNetworkConnections();
   }
 }
 
@@ -5290,7 +5290,7 @@ function renderNetworkConnection() {
     const emptyText = state.networkConnectionsData.length === 0
       ? '点击"刷新连接"获取当前网络连接信息'
       : "没有匹配的连接";
-    elements.networkConnectionsTableBody.innerHTML = `<tr><td colspan="5">${emptyText}</td></tr>`;
+    elements.networkConnectionsTableBody.innerHTML = `<tr><td colspan="6">${emptyText}</td></tr>`;
     return;
   }
 
@@ -5300,6 +5300,7 @@ function renderNetworkConnection() {
       return `
         <tr data-network-connection-index="${index}">
           <td>${escapeHtml(conn.protocol || "-")}</td>
+          <td>${conn.iconPath ? `<img src="${escapeHtml(conn.iconPath)}" alt="" style="width: 16px; height: 16px;" />` : '-'}</td>
           <td>${escapeHtml(conn.localAddress || "-")}</td>
           <td>${escapeHtml(conn.remoteAddress || "-")}</td>
           <td>${escapeHtml(conn.processName || "-")} (PID: ${escapeHtml(conn.pid || "-")})</td>

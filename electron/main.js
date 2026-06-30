@@ -2519,6 +2519,31 @@ function getExecutablePathFromCommand(commandLine) {
   return stripCommandTokenQuotes(command.slice(0, exeIndex + 4));
 }
 
+async function getExecutableIconPath(executablePath) {
+  if (!executablePath || process.platform !== 'win32') {
+    return null;
+  }
+
+  // 使用 PowerShell 获取文件图标
+  const script = `
+    $shell = New-Object -ComObject Shell.Application
+    $folder = $shell.NameSpace((Split-Path -Parent '${executablePath}'))
+    $file = $folder.ParseName((Split-Path -Leaf '${executablePath}'))
+    $icon = $file.GetThumbnail(256, 256) # 获取 256x256 的缩略图，作为图标
+    $base64 = [System.Convert]::ToBase64String($icon.ToArray())
+    Write-Output "data:image/png;base64,$base64"
+  `;
+
+  try {
+    const { stdout } = await execAsync(`powershell -NoProfile -Command "${script}"`);
+    const base64Icon = stdout.trim();
+    return base64Icon;
+  } catch (error) {
+    console.warn(`获取 ${executablePath} 的图标失败:`, error.message);
+    return null;
+  }
+}
+
 function runElevatedPowerShell(script) {
   const encodedCommand = Buffer.from(script, "utf16le").toString("base64");
   const command = `powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encodedCommand}`;
@@ -2720,20 +2745,23 @@ async function getNetworkConnectionInfo() {
         return true;
       });
 
-      connections = dataLines
-        .map((line) => {
-          const connection = parseNetstatLine(line, statusMap);
-          if (!connection) return null;
+      const connectionPromises = dataLines.map(async (line) => {
+        const connection = parseNetstatLine(line, statusMap);
+        if (!connection) return null;
 
-          const processInfo = processMap[connection.pid] || {};
-          return {
-            ...connection,
-            processName: processInfo.name || processNameMap[connection.pid] || "-",
-            processCommand: processInfo.command || "-",
-            executablePath: processInfo.executablePath || getExecutablePathFromCommand(processInfo.command),
-          };
-        })
-        .filter(Boolean);
+        const processInfo = processMap[connection.pid] || {};
+        const executablePath = processInfo.executablePath || getExecutablePathFromCommand(processInfo.command);
+        const iconPath = await getExecutableIconPath(executablePath); // 获取图标路径
+
+        return {
+          ...connection,
+          processName: processInfo.name || processNameMap[connection.pid] || "-",
+          processCommand: processInfo.command || "-",
+          executablePath: executablePath,
+          iconPath: iconPath, // 添加图标路径
+        };
+      });
+      connections = (await Promise.all(connectionPromises)).filter(Boolean);
     } catch (e) {
       console.error("获取网络连接失败:", e);
     }

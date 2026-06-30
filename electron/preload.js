@@ -65,4 +65,5 @@ contextBridge.exposeInMainWorld("mqttApi", {
     return () => ipcRenderer.removeListener("mqtt:log", listener);
   },
   getNetworkConnections: () => ipcRenderer.invoke("network:get-connections"),
+  locateNetworkProcessFile: (payload) => ipcRenderer.invoke("network:locate-process-file", payload),
 });

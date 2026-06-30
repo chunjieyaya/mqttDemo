@@ -40,6 +40,7 @@ const state = {
   networkRefreshCountdownValue: 0,
   networkConnectionSearchText: "",
   networkConnectionsData: [],
+  isNetworkConnectionsLoading: false,
   tcpClientConnected: false,
   isTcpServerRunning: false,
   tcpServerClients: [],
@@ -265,6 +266,7 @@ let toastTimer = null;
 let configSyncTimer = null;
 let isResizingLayout = false;
 let themeColorDialog = null;
+let networkConnectionContextMenu = null;
 
 const LAYOUT_STORAGE_KEY = "mqttDemo.sidebarWidth";
 const THEME_COLOR_STORAGE_KEY = "mqttDemo.themeColor";
@@ -273,13 +275,27 @@ const THEME_COLOR_PRESETS = ["#0f766e", "#2563eb", "#7c3aed", "#dc2626", "#ea580
 const MIN_SIDEBAR_WIDTH = 280;
 const MAX_SIDEBAR_WIDTH = 620;
 
+function closeNetworkConnectionContextMenu() {
+  if (networkConnectionContextMenu) {
+    networkConnectionContextMenu.remove();
+    networkConnectionContextMenu = null;
+  }
+}
+
 function bindEvents() {
   bindLayoutResizeEvents();
   restoreThemeColor();
   document.addEventListener("keydown", handleGlobalShortcuts);
+  document.addEventListener("click", closeNetworkConnectionContextMenu);
+  window.addEventListener("resize", closeNetworkConnectionContextMenu);
+  elements.networkConnectionsTableBody?.closest(".network-table-wrap")?.addEventListener("scroll", closeNetworkConnectionContextMenu);
 
   // 右键菜单支持
   document.addEventListener("contextmenu", (event) => {
+    if (event.target.closest("#network-connections-table-body")) {
+      return;
+    }
+
     const isInput = event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA" || event.target.isContentEditable;
     if (window.mqttApi && window.mqttApi.showContextMenu) {
       window.mqttApi.showContextMenu({ isInput });
@@ -393,6 +409,7 @@ function bindEvents() {
 
   // 当前网络连接
   elements.refreshNetworkConnectionsButton?.addEventListener("click", handleRefreshNetworkConnections);
+  elements.networkConnectionsTableBody?.addEventListener("contextmenu", handleNetworkConnectionContextMenu);
   elements.networkAutoRefreshCheckbox?.addEventListener("change", handleNetworkAutoRefreshToggle);
   elements.networkConnectionSearch?.addEventListener("input", () => {
     state.networkConnectionSearchText = elements.networkConnectionSearch.value.trim();
@@ -5014,14 +5031,106 @@ function handleAsciiToText() {
 }
 
 // 当前网络连接功能
-async function handleRefreshNetworkConnections() {
-  if (!elements.refreshNetworkConnectionsButton) {
+function getNetworkConnectionByIndex(index) {
+  const numericIndex = Number.parseInt(index, 10);
+  if (!Number.isInteger(numericIndex) || numericIndex < 0) {
+    return null;
+  }
+
+  return state.networkConnectionsData[numericIndex] || null;
+}
+
+function clampContextMenuPosition(menu, clientX, clientY) {
+  const margin = 8;
+  const rect = menu.getBoundingClientRect();
+  const left = Math.min(clientX, window.innerWidth - rect.width - margin);
+  const top = Math.min(clientY, window.innerHeight - rect.height - margin);
+
+  menu.style.left = `${Math.max(margin, left)}px`;
+  menu.style.top = `${Math.max(margin, top)}px`;
+}
+
+function handleNetworkConnectionContextMenu(event) {
+  const row = event.target.closest("tr[data-network-connection-index]");
+
+  event.preventDefault();
+  event.stopPropagation();
+  closeNetworkConnectionContextMenu();
+
+  const connection = row ? getNetworkConnectionByIndex(row.dataset.networkConnectionIndex) : null;
+  const canLocateFile = Boolean(connection?.processCommand || connection?.executablePath);
+
+  const menu = document.createElement("div");
+  menu.className = "network-context-menu";
+  menu.innerHTML = `
+    <button type="button" data-action="locate-file" ${canLocateFile ? "" : "disabled"}>定位文件</button>
+    <button type="button" data-action="refresh">立即刷新</button>
+  `;
+
+  menu.addEventListener("click", async (clickEvent) => {
+    const button = clickEvent.target.closest("button[data-action]");
+    if (!button) return;
+
+    clickEvent.preventDefault();
+    clickEvent.stopPropagation();
+    const action = button.dataset.action;
+    closeNetworkConnectionContextMenu();
+
+    if (action === "locate-file") {
+      await locateNetworkConnectionFile(connection);
+      return;
+    }
+
+    if (action === "refresh") {
+      await handleRefreshNetworkConnections();
+    }
+  });
+
+  document.body.appendChild(menu);
+  networkConnectionContextMenu = menu;
+  clampContextMenuPosition(menu, event.clientX, event.clientY);
+}
+
+async function locateNetworkConnectionFile(connection) {
+  const processCommand = connection?.processCommand || "";
+  const executablePath = connection?.executablePath || "";
+
+  if (!processCommand && !executablePath) {
+    showToast("当前连接没有可定位的执行命令", true);
     return;
   }
 
   try {
+    const result = await window.mqttApi.locateNetworkProcessFile?.({
+      processCommand,
+      executablePath,
+    });
+
+    if (!result?.ok) {
+      showToast(result?.message || "定位文件失败", true);
+      return;
+    }
+
+    showToast("已打开文件所在位置");
+  } catch (error) {
+    showToast(error.message || "定位文件失败", true);
+  }
+}
+
+async function handleRefreshNetworkConnections() {
+  if (!elements.refreshNetworkConnectionsButton) {
+    return;
+  }
+  if (state.isNetworkConnectionsLoading) {
+    return;
+  }
+
+  try {
+    state.isNetworkConnectionsLoading = true;
+    closeNetworkConnectionContextMenu();
     elements.refreshNetworkConnectionsButton.disabled = true;
-    elements.refreshNetworkConnectionsButton.textContent = "刷新中...";
+    elements.refreshNetworkConnectionsButton.textContent = "加载中...";
+    renderNetworkConnection();
 
     const networkInfo = await window.mqttApi.getNetworkConnections();
     state.networkConnectionsData = networkInfo.connections || [];
@@ -5030,10 +5139,12 @@ async function handleRefreshNetworkConnections() {
   } catch (error) {
     showToast(error.message || "获取网络连接信息失败", true);
   } finally {
+    state.isNetworkConnectionsLoading = false;
     if (elements.refreshNetworkConnectionsButton) {
       elements.refreshNetworkConnectionsButton.disabled = false;
       elements.refreshNetworkConnectionsButton.textContent = "刷新连接";
     }
+    renderNetworkConnection();
   }
 }
 
@@ -5085,18 +5196,33 @@ function renderNetworkConnection() {
     return;
   }
 
-  let connections = state.networkConnectionsData || [];
+  if (state.isNetworkConnectionsLoading) {
+    elements.networkConnectionsTableBody.innerHTML = `
+      <tr>
+        <td colspan="5">
+          <div class="network-loading-cell">
+            <span class="network-loading-spinner" aria-hidden="true"></span>
+            <span>正在加载网络连接...</span>
+          </div>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  let connections = (state.networkConnectionsData || []).map((conn, index) => ({ conn, index }));
 
   // 搜索过滤
   if (state.networkConnectionSearchText) {
     const keyword = state.networkConnectionSearchText.toLowerCase();
-    connections = connections.filter((conn) => {
+    connections = connections.filter(({ conn }) => {
       return (
         (conn.protocol || "").toLowerCase().includes(keyword) ||
         (conn.localAddress || "").toLowerCase().includes(keyword) ||
         (conn.remoteAddress || "").toLowerCase().includes(keyword) ||
         (conn.state || "").toLowerCase().includes(keyword) ||
         (conn.processName || "").toLowerCase().includes(keyword) ||
+        (conn.processCommand || "").toLowerCase().includes(keyword) ||
         (conn.pid || "").toLowerCase().includes(keyword)
       );
     });
@@ -5111,14 +5237,15 @@ function renderNetworkConnection() {
   }
 
   elements.networkConnectionsTableBody.innerHTML = connections
-    .map((conn) => {
+    .map(({ conn, index }) => {
+      const processCommand = conn.processCommand || "-";
       return `
-        <tr>
-          <td>${conn.protocol || "-"}</td>
-          <td>${conn.localAddress || "-"}</td>
-          <td>${conn.remoteAddress || "-"}</td>
-          <td>${conn.processName || "-"} (PID: ${conn.pid || "-"})</td>
-          <td title="${conn.processPath || ""}">${conn.processPath || "-"}</td>
+        <tr data-network-connection-index="${index}">
+          <td>${escapeHtml(conn.protocol || "-")}</td>
+          <td>${escapeHtml(conn.localAddress || "-")}</td>
+          <td>${escapeHtml(conn.remoteAddress || "-")}</td>
+          <td>${escapeHtml(conn.processName || "-")} (PID: ${escapeHtml(conn.pid || "-")})</td>
+          <td title="${escapeHtml(processCommand)}">${escapeHtml(processCommand)}</td>
         </tr>
       `;
     })

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, Tray, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const fsPromises = require("fs/promises");
@@ -7,6 +7,7 @@ const net = require("net");
 const dgram = require("dgram");
 const dns = require("dns").promises;
 const { execFile } = require("child_process");
+const sudo = require("sudo-prompt");
 const { Aedes } = require("aedes");
 const mqtt = require("mqtt");
 const WebSocket = require("ws");
@@ -44,6 +45,11 @@ const LAN_SCAN_CONCURRENCY = 48;
 const NETWORK_BATCH_SEND_CONCURRENCY = 32;
 const TCP_BATCH_CONNECT_TIMEOUT = 1800;
 const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
+const PROCESS_COMMAND_CACHE_MS = 60 * 1000;
+
+let processCommandMapCache = null;
+let processCommandMapCacheAt = 0;
+let processCommandMapPromise = null;
 
 class MqttService {
   // 初始化所有网络连接状态、缓存数据和窗口引用。
@@ -2475,6 +2481,199 @@ function normalizeMacAddress(mac) {
   return value.replaceAll("-", ":").toUpperCase();
 }
 
+function parsePowerShellJson(stdout) {
+  const text = String(stdout || "").trim();
+  if (!text) return [];
+
+  try {
+    const data = JSON.parse(text);
+    return Array.isArray(data) ? data : [data];
+  } catch (error) {
+    console.error("解析 PowerShell JSON 输出失败:", error);
+    return [];
+  }
+}
+
+function stripCommandTokenQuotes(value) {
+  const text = String(value || "").trim();
+  if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))) {
+    return text.slice(1, -1);
+  }
+  return text;
+}
+
+function getExecutablePathFromCommand(commandLine) {
+  const command = String(commandLine || "").trim();
+  if (!command || command === "-") return "";
+
+  const quotedMatch = command.match(/^"([^"]+?\.exe)"(?:\s|$)/i) || command.match(/^'([^']+?\.exe)'(?:\s|$)/i);
+  if (quotedMatch) {
+    return quotedMatch[1];
+  }
+
+  const exeIndex = command.toLowerCase().indexOf(".exe");
+  if (exeIndex === -1) {
+    return stripCommandTokenQuotes(command.split(/\s+/)[0]);
+  }
+
+  return stripCommandTokenQuotes(command.slice(0, exeIndex + 4));
+}
+
+function runElevatedPowerShell(script) {
+  const encodedCommand = Buffer.from(script, "utf16le").toString("base64");
+  const command = `powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encodedCommand}`;
+
+  return new Promise((resolve, reject) => {
+    sudo.exec(command, { name: "MQTT Demo" }, (error, stdout, stderr) => {
+      if (error) {
+        error.stderr = stderr;
+        reject(error);
+        return;
+      }
+      resolve(stdout);
+    });
+  });
+}
+
+async function getProcessCommandMap() {
+  if (process.platform !== "win32") {
+    return {};
+  }
+
+  const now = Date.now();
+  if (processCommandMapCache && now - processCommandMapCacheAt < PROCESS_COMMAND_CACHE_MS) {
+    return processCommandMapCache;
+  }
+  if (processCommandMapPromise) {
+    return processCommandMapPromise;
+  }
+
+  const script = `
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = $utf8NoBom
+$OutputEncoding = $utf8NoBom
+try {
+  $processes = Get-CimInstance Win32_Process -ErrorAction Stop
+} catch {
+  $processes = Get-WmiObject Win32_Process -ErrorAction Stop
+}
+$processes |
+  Select-Object ProcessId,Name,ExecutablePath,CommandLine |
+  ConvertTo-Json -Compress -Depth 2
+`;
+
+  processCommandMapPromise = (async () => {
+    const processMap = {};
+    try {
+      const stdout = await runElevatedPowerShell(script);
+      for (const item of parsePowerShellJson(stdout)) {
+        if (!item || item.ProcessId == null) continue;
+
+        const pid = String(item.ProcessId);
+        const commandLine = String(item.CommandLine || "").trim();
+        const executablePath = String(item.ExecutablePath || "").trim();
+        const processName = String(item.Name || "").trim();
+
+        // CommandLine 在部分系统/受保护进程上可能为空，保底用可执行文件路径和进程名，避免表格完全失去定位信息。
+        processMap[pid] = {
+          command: commandLine || executablePath || processName || "-",
+          executablePath,
+          name: processName || (executablePath ? path.basename(executablePath) : "-"),
+        };
+      }
+    } catch (error) {
+      console.error("使用管理员权限获取进程执行命令失败:", error.stderr || error.message || error);
+    }
+
+    processCommandMapCache = processMap;
+    processCommandMapCacheAt = Date.now();
+    return processMap;
+  })().finally(() => {
+    processCommandMapPromise = null;
+  });
+
+  return processCommandMapPromise;
+}
+
+async function getProcessNameMap() {
+  if (process.platform !== "win32") {
+    return {};
+  }
+
+  return new Promise((resolve) => {
+    execFile("powershell.exe", [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      "Get-Process | Select-Object Id,ProcessName | ConvertTo-Json -Compress"
+    ], {
+      windowsHide: true,
+      maxBuffer: 1024 * 1024 * 8,
+    }, (error, stdout) => {
+      if (error) {
+        resolve({});
+        return;
+      }
+
+      const processMap = {};
+      for (const item of parsePowerShellJson(stdout)) {
+        if (item && item.Id != null && item.ProcessName) {
+          processMap[String(item.Id)] = `${item.ProcessName}.exe`;
+        }
+      }
+      resolve(processMap);
+    });
+  });
+}
+
+function parseNetstatLine(line, statusMap) {
+  const parts = String(line || "").trim().split(/\s+/);
+  const protocol = parts[0] || "";
+
+  if (/^TCP$/i.test(protocol) && parts.length >= 5) {
+    const rawStatus = parts[3] || "";
+    return {
+      protocol: "TCP",
+      localAddress: parts[1] || "-",
+      remoteAddress: parts[2] || "-",
+      state: rawStatus ? (statusMap[rawStatus] || rawStatus) : "-",
+      pid: parts[4] || "-",
+    };
+  }
+
+  if (/^UDP$/i.test(protocol) && parts.length >= 4) {
+    return {
+      protocol: "UDP",
+      localAddress: parts[1] || "-",
+      remoteAddress: parts[2] || "-",
+      state: "-",
+      pid: parts[3] || "-",
+    };
+  }
+
+  return null;
+}
+
+async function locateNetworkProcessFile(payload) {
+  const executablePath = String(payload?.executablePath || "").trim();
+  const commandPath = getExecutablePathFromCommand(payload?.processCommand);
+  const targetPath = executablePath || commandPath;
+
+  if (!targetPath || targetPath === "-") {
+    return { ok: false, message: "当前连接没有可定位的执行路径" };
+  }
+
+  try {
+    await fsPromises.access(targetPath, fs.constants.F_OK);
+  } catch {
+    return { ok: false, message: `文件不存在或无权限访问：${targetPath}` };
+  }
+
+  shell.showItemInFolder(targetPath);
+  return { ok: true, path: targetPath };
+}
+
 // 获取当前网络连接信息
 async function getNetworkConnectionInfo() {
   const { exec } = require("child_process");
@@ -2497,28 +2696,11 @@ async function getNetworkConnectionInfo() {
   };
 
   try {
-    // 获取进程列表（PID -> 完整路径）
-    let processMap = {};
-    try {
-      // 使用 PowerShell 获取进程完整路径，避免编码问题
-      const { stdout: psOutput } = await execAsync(
-        'powershell -NoProfile -Command "Get-Process | Select-Object Id,Path | ConvertTo-Csv -NoTypeInformation"'
-      );
-      const psLines = psOutput.split("\n").filter((l) => l.trim());
-      for (let i = 1; i < psLines.length; i++) {
-        // CSV 格式: "Id","Path"
-        const match = psLines[i].match(/^"(\d+)","(.*)"$/);
-        if (match) {
-          const pid = match[1];
-          const exePath = match[2];
-          if (pid && exePath && exePath !== "N/A") {
-            processMap[pid] = exePath;
-          }
-        }
-      }
-    } catch (e) {
-      console.error("获取进程列表失败:", e);
-    }
+    // sudo-prompt 会通过 UAC 拉起本机管理员 PowerShell，读取普通权限拿不到的 CommandLine。
+    const [processMap, processNameMap] = await Promise.all([
+      getProcessCommandMap(),
+      getProcessNameMap(),
+    ]);
 
     // 获取活动连接（netstat）
     let connections = [];
@@ -2540,32 +2722,16 @@ async function getNetworkConnectionInfo() {
 
       connections = dataLines
         .map((line) => {
-          const parts = line.trim().split(/\s+/);
-          if (parts.length >= 5) {
-            const protocol = parts[0] || "";
-            // 只保留 TCP/UDP 行，跳过 IPv6 乱码行
-            if (!protocol.match(/^(TCP|UDP|tcp|udp)/i)) {
-              return null;
-            }
-            const pid = parts[parts.length - 1] || "-";
-            const rawStatus = parts.length === 6 ? parts[3] : "";
-            const localAddress = parts[1] || "-";
-            const remoteAddress = parts[2] || "-";
-            const statusText = rawStatus ? (statusMap[rawStatus] || rawStatus) : "-";
-            const exePath = processMap[pid] || "-";
-            // 从路径提取文件名
-            const fileName = exePath !== "-" ? exePath.split("\\").pop() : "-";
-            return {
-              protocol: protocol.toUpperCase(),
-              localAddress,
-              remoteAddress,
-              state: statusText,
-              pid,
-              processName: fileName,
-              processPath: exePath,
-            };
-          }
-          return null;
+          const connection = parseNetstatLine(line, statusMap);
+          if (!connection) return null;
+
+          const processInfo = processMap[connection.pid] || {};
+          return {
+            ...connection,
+            processName: processInfo.name || processNameMap[connection.pid] || "-",
+            processCommand: processInfo.command || "-",
+            executablePath: processInfo.executablePath || getExecutablePathFromCommand(processInfo.command),
+          };
         })
         .filter(Boolean);
     } catch (e) {
@@ -3048,6 +3214,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle("network:get-connections", async () => {
     return getNetworkConnectionInfo();
+  });
+
+  ipcMain.handle("network:locate-process-file", async (_event, payload) => {
+    return locateNetworkProcessFile(payload);
   });
 }
 

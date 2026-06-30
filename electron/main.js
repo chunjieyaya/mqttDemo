@@ -7,6 +7,7 @@ const net = require("net");
 const dgram = require("dgram");
 const dns = require("dns").promises;
 const { execFile } = require("child_process");
+const ip2region = require("node-ip2region");
 const sudo = require("sudo-prompt");
 const { Aedes } = require("aedes");
 const mqtt = require("mqtt");
@@ -2544,6 +2545,50 @@ async function getExecutableIconPath(executablePath) {
   }
 }
 
+// IP 归属地缓存，避免重复查询
+const ipLocationCache = new Map();
+// 创建 ip2region 查询实例
+const ipSearcher = ip2region.create();
+
+async function resolveIpLocation(ip) {
+  // 提取纯 IP 地址（去除端口号）
+  const pureIp = ip.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  
+  // 跳过本地地址和保留地址
+  if (!pureIp || pureIp === '*' || pureIp === '0.0.0.0' || pureIp === '::' || 
+      pureIp === '127.0.0.1' || pureIp === '::1' || pureIp.startsWith('192.168.') ||
+      pureIp.startsWith('10.') || pureIp.startsWith('172.16.') || pureIp.startsWith('172.17.') ||
+      pureIp.startsWith('172.18.') || pureIp.startsWith('172.19.') || pureIp.startsWith('172.20.') ||
+      pureIp.startsWith('172.21.') || pureIp.startsWith('172.22.') || pureIp.startsWith('172.23.') ||
+      pureIp.startsWith('172.24.') || pureIp.startsWith('172.25.') || pureIp.startsWith('172.26.') ||
+      pureIp.startsWith('172.27.') || pureIp.startsWith('172.28.') || pureIp.startsWith('172.29.') ||
+      pureIp.startsWith('172.30.') || pureIp.startsWith('172.31.') ||
+      pureIp.startsWith('fe80:') || pureIp.startsWith('fc00:') || pureIp.startsWith('fd00:')) {
+    return '本地';
+  }
+
+  // 检查缓存
+  if (ipLocationCache.has(pureIp)) {
+    return ipLocationCache.get(pureIp);
+  }
+
+  try {
+    const result = ipSearcher.btreeSearchSync(pureIp);
+    if (result && result.region) {
+      // region 格式为 "中国|0|广东省|深圳市|联通"，转换为更友好的显示
+      const parts = result.region.split('|').filter(p => p && p !== '0');
+      const location = parts.join(' ');
+      ipLocationCache.set(pureIp, location || '未知');
+      return location || '未知';
+    }
+    ipLocationCache.set(pureIp, '未知');
+    return '未知';
+  } catch (error) {
+    ipLocationCache.set(pureIp, '查询失败');
+    return '查询失败';
+  }
+}
+
 function runElevatedPowerShell(script) {
   const encodedCommand = Buffer.from(script, "utf16le").toString("base64");
   const command = `powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encodedCommand}`;
@@ -2752,6 +2797,7 @@ async function getNetworkConnectionInfo() {
         const processInfo = processMap[connection.pid] || {};
         const executablePath = processInfo.executablePath || getExecutablePathFromCommand(processInfo.command);
         const iconPath = await getExecutableIconPath(executablePath); // 获取图标路径
+        const ipLocation = await resolveIpLocation(connection.remoteAddress); // 解析 IP 归属地
 
         return {
           ...connection,
@@ -2759,6 +2805,7 @@ async function getNetworkConnectionInfo() {
           processCommand: processInfo.command || "-",
           executablePath: executablePath,
           iconPath: iconPath, // 添加图标路径
+          ipLocation: ipLocation, // 添加 IP 归属地
         };
       });
       connections = (await Promise.all(connectionPromises)).filter(Boolean);

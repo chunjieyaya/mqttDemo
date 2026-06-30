@@ -5290,7 +5290,7 @@ function renderNetworkConnection() {
     const emptyText = state.networkConnectionsData.length === 0
       ? '点击"刷新连接"获取当前网络连接信息'
       : "没有匹配的连接";
-    elements.networkConnectionsTableBody.innerHTML = `<tr><td colspan="6">${emptyText}</td></tr>`;
+    elements.networkConnectionsTableBody.innerHTML = `<tr><td colspan="7">${emptyText}</td></tr>`;
     return;
   }
 
@@ -5303,6 +5303,7 @@ function renderNetworkConnection() {
           <td>${conn.iconPath ? `<img src="${escapeHtml(conn.iconPath)}" alt="" style="width: 16px; height: 16px;" />` : '-'}</td>
           <td>${escapeHtml(conn.localAddress || "-")}</td>
           <td>${escapeHtml(conn.remoteAddress || "-")}</td>
+          <td>${escapeHtml(conn.ipLocation || "-")}</td>
           <td>${escapeHtml(conn.processName || "-")} (PID: ${escapeHtml(conn.pid || "-")})</td>
           <td title="${escapeHtml(processCommand)}">${escapeHtml(processCommand)}</td>
         </tr>

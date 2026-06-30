@@ -882,18 +882,18 @@
                 <span>7秒自动刷新</span>
                 <span id="network-refresh-countdown" class="network-refresh-countdown"></span>
               </label>
-              <input type="text" id="network-connection-search" class="network-search-input" placeholder="搜索连接..." />
+              <input type="text" id="network-connection-search" class="network-search-input" placeholder="搜索进程名..." />
             </div>
             
             <div class="network-table-wrap" style="flex: 1; min-height: 0; overflow: auto;">
               <table class="network-table">
                 <thead>
                   <tr>
-                    <th>协议</th>
-                    <th>本地地址</th>
-                    <th>远程地址</th>
-                    <th>进程</th>
-                    <th>执行命令</th>
+                    <th data-sort-key="protocol">协议</th>
+                    <th data-sort-key="localAddress">本地地址</th>
+                    <th data-sort-key="remoteAddress">远程地址</th>
+                    <th data-sort-key="processName">进程</th>
+                    <th data-sort-key="processCommand">执行命令</th>
                   </tr>
                 </thead>
                 <tbody id="network-connections-table-body">

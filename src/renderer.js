@@ -41,6 +41,8 @@ const state = {
   networkConnectionSearchText: "",
   networkConnectionsData: [],
   isNetworkConnectionsLoading: false,
+  networkConnectionSortKey: "",
+  networkConnectionSortDirection: "asc",
   tcpClientConnected: false,
   isTcpServerRunning: false,
   tcpServerClients: [],
@@ -410,6 +412,7 @@ function bindEvents() {
   // 当前网络连接
   elements.refreshNetworkConnectionsButton?.addEventListener("click", handleRefreshNetworkConnections);
   elements.networkConnectionsTableBody?.addEventListener("contextmenu", handleNetworkConnectionContextMenu);
+  elements.networkConnectionsTableBody?.closest("table")?.querySelector("thead")?.addEventListener("click", handleNetworkConnectionHeaderSort);
   elements.networkAutoRefreshCheckbox?.addEventListener("change", handleNetworkAutoRefreshToggle);
   elements.networkConnectionSearch?.addEventListener("input", () => {
     state.networkConnectionSearchText = elements.networkConnectionSearch.value.trim();
@@ -5117,6 +5120,27 @@ async function locateNetworkConnectionFile(connection) {
   }
 }
 
+function handleNetworkConnectionHeaderSort(event) {
+  const header = event.target.closest("th[data-sort-key]");
+  if (!header) {
+    return;
+  }
+
+  const sortKey = header.dataset.sortKey || "";
+  if (!sortKey) {
+    return;
+  }
+
+  if (state.networkConnectionSortKey === sortKey) {
+    state.networkConnectionSortDirection = state.networkConnectionSortDirection === "asc" ? "desc" : "asc";
+  } else {
+    state.networkConnectionSortKey = sortKey;
+    state.networkConnectionSortDirection = "asc";
+  }
+
+  renderNetworkConnection();
+}
+
 async function handleRefreshNetworkConnections() {
   if (!elements.refreshNetworkConnectionsButton) {
     return;
@@ -5181,6 +5205,44 @@ function stopNetworkAutoRefresh() {
   }
 }
 
+function updateNetworkConnectionSortHeaders() {
+  const table = elements.networkConnectionsTableBody?.closest("table");
+  if (!table) {
+    return;
+  }
+
+  table.querySelectorAll("th[data-sort-key]").forEach((header) => {
+    const isActive = header.dataset.sortKey === state.networkConnectionSortKey;
+    header.classList.toggle("sorted", isActive);
+    header.classList.toggle("sorted-desc", isActive && state.networkConnectionSortDirection === "desc");
+    header.setAttribute("aria-sort", isActive
+      ? (state.networkConnectionSortDirection === "desc" ? "descending" : "ascending")
+      : "none");
+  });
+}
+
+function getNetworkConnectionSortValue(conn, sortKey) {
+  if (sortKey === "processName") {
+    return `${conn.processName || ""} ${conn.pid || ""}`.trim();
+  }
+
+  return String(conn[sortKey] || "");
+}
+
+function sortNetworkConnections(connections) {
+  const sortKey = state.networkConnectionSortKey;
+  if (!sortKey) {
+    return connections;
+  }
+
+  const direction = state.networkConnectionSortDirection === "desc" ? -1 : 1;
+  return [...connections].sort((left, right) => {
+    const leftValue = getNetworkConnectionSortValue(left.conn, sortKey);
+    const rightValue = getNetworkConnectionSortValue(right.conn, sortKey);
+    return leftValue.localeCompare(rightValue, "zh-CN", { numeric: true, sensitivity: "base" }) * direction;
+  });
+}
+
 function renderNetworkConnection() {
   // 更新倒计时显示
   if (elements.networkRefreshCountdown) {
@@ -5195,6 +5257,8 @@ function renderNetworkConnection() {
   if (!elements.networkConnectionsTableBody) {
     return;
   }
+
+  updateNetworkConnectionSortHeaders();
 
   if (state.isNetworkConnectionsLoading) {
     elements.networkConnectionsTableBody.innerHTML = `
@@ -5216,17 +5280,11 @@ function renderNetworkConnection() {
   if (state.networkConnectionSearchText) {
     const keyword = state.networkConnectionSearchText.toLowerCase();
     connections = connections.filter(({ conn }) => {
-      return (
-        (conn.protocol || "").toLowerCase().includes(keyword) ||
-        (conn.localAddress || "").toLowerCase().includes(keyword) ||
-        (conn.remoteAddress || "").toLowerCase().includes(keyword) ||
-        (conn.state || "").toLowerCase().includes(keyword) ||
-        (conn.processName || "").toLowerCase().includes(keyword) ||
-        (conn.processCommand || "").toLowerCase().includes(keyword) ||
-        (conn.pid || "").toLowerCase().includes(keyword)
-      );
+      return (conn.processName || "").toLowerCase().includes(keyword);
     });
   }
+
+  connections = sortNetworkConnections(connections);
 
   if (connections.length === 0) {
     const emptyText = state.networkConnectionsData.length === 0

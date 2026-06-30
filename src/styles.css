@@ -307,6 +307,32 @@ textarea {
   font-weight: 800;
 }
 
+.network-table th[data-sort-key] {
+  cursor: pointer;
+  user-select: none;
+}
+
+.network-table th[data-sort-key]::after {
+  content: "↕";
+  display: inline-block;
+  margin-left: 6px;
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.network-table th[data-sort-key].sorted {
+  color: #0f172a;
+}
+
+.network-table th[data-sort-key].sorted::after {
+  content: "↑";
+  color: var(--accent);
+}
+
+.network-table th[data-sort-key].sorted.sorted-desc::after {
+  content: "↓";
+}
+
 .network-table td {
   color: #0f172a;
 }

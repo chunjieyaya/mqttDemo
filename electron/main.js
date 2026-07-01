@@ -2990,6 +2990,7 @@ function createTray() {
   ]);
 
   appTray.setToolTip("春杰开发工具箱");
+  appTray.setTitle("春杰开发工具箱");
   appTray.setContextMenu(trayMenu);
 
   appTray.on("click", () => {

@@ -190,10 +190,6 @@
                 <div class="log-controls">
                   <button id="clear-logs-button" class="ghost-button">清空日志</button>
                   <button id="pause-logs-button" class="secondary-button" type="button">暂停</button>
-                  <label class="checkbox-field">
-                    <input id="auto-scroll-checkbox" type="checkbox" checked>
-                    <span>自动滚动</span>
-                  </label>
                   <span id="log-count" class="panel-metric">0</span>
                 </div>
               </div>
@@ -586,6 +582,10 @@
                 <h2>TCP/UDP 日志</h2>
                 <div class="log-controls">
                   <button id="network-clear-logs-button" class="ghost-button" type="button">清空日志</button>
+                  <label class="checkbox-field">
+                    <input id="network-auto-scroll-checkbox" type="checkbox" checked>
+                    <span>自动滚动</span>
+                  </label>
                   <span id="network-log-count" class="panel-metric">0</span>
                 </div>
               </div>
@@ -708,6 +708,10 @@
                 <h2>WebSocket 日志</h2>
                 <div class="log-controls">
                   <button id="websocket-clear-logs-button" class="ghost-button" type="button">清空日志</button>
+                  <label class="checkbox-field">
+                    <input id="websocket-auto-scroll-checkbox" type="checkbox" checked>
+                    <span>自动滚动</span>
+                  </label>
                   <span id="websocket-log-count" class="panel-metric">0</span>
                 </div>
               </div>

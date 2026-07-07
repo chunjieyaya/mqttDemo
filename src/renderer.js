@@ -108,7 +108,9 @@ const elements = {
   filterHint: document.querySelector("#filter-hint"),
   logList: document.querySelector("#log-list"),
   logCount: document.querySelector("#log-count"),
-  autoScrollCheckbox: document.querySelector("#auto-scroll-checkbox"),
+  mqttAutoScrollCheckbox: document.querySelector("#mqtt-auto-scroll-checkbox"),
+  networkAutoScrollCheckbox: document.querySelector("#network-auto-scroll-checkbox"),
+  websocketAutoScrollCheckbox: document.querySelector("#websocket-auto-scroll-checkbox"),
   clearLogsButton: document.querySelector("#clear-logs-button"),
   pauseLogsButton: document.querySelector("#pause-logs-button"),
   publishTopicInput: document.querySelector("#publish-topic-input"),
@@ -1255,6 +1257,58 @@ function getPublishHistorySearchMatcher() {
   }
 }
 
+// 日志滚动处理
+const logScrollHandlers = [];
+
+function setupLogScrollHandlers() {
+  const scrollElements = [
+    { element: elements.logList, autoScrollCheckbox: elements.mqttAutoScrollCheckbox },
+    { element: elements.networkLogList, autoScrollCheckbox: elements.networkAutoScrollCheckbox },
+    { element: elements.websocketLogList, autoScrollCheckbox: elements.websocketAutoScrollCheckbox },
+  ];
+
+  scrollElements.forEach(({ element, autoScrollCheckbox }) => {
+    if (!element || !autoScrollCheckbox) return;
+
+    let isUserScrolling = false;
+    let userScrollTimeout = null;
+
+    // 滚动事件监听，手工滚动时标记并短暂取消自动滚动
+    element.addEventListener('scroll', () => {
+      const { scrollTop, scrollHeight, clientHeight } = element;
+      // 检测用户是否向下滑动（手工滚动）
+      if (scrollHeight - scrollTop - clientHeight > 10) {
+        isUserScrolling = true;
+        if (autoScrollCheckbox.checked) {
+          autoScrollCheckbox.checked = false;
+        }
+      } else {
+        isUserScrolling = false;
+      }
+
+      // 清除之前的防抖定时器
+      if (userScrollTimeout) clearTimeout(userScrollTimeout);
+      
+      userScrollTimeout = setTimeout(() => {
+        // 用户停止滚动后，清除用户滚动标记
+        isUserScrolling = false;
+      }, 150);
+    });
+
+    logScrollHandlers.push({ element, autoScrollCheckbox, isUserScrolling, userScrollTimeout });
+  });
+}
+
+function scrollToLatest(element, autoScrollCheckbox, isUserScrolling) {
+  if (autoScrollCheckbox.checked && !isUserScrolling) {
+    const scrollHeight = element.scrollHeight;
+    const clientHeight = element.clientHeight;
+    if (scrollHeight > clientHeight) {
+      element.scrollTop = scrollHeight - clientHeight;
+    }
+  }
+}
+
 function renderLogs() {
   const filteredLogs = getFilteredLogs();
   elements.logCount.textContent = String(filteredLogs.length);
@@ -1306,9 +1360,9 @@ function renderLogs() {
     })
     .join("");
 
-  // 自动滚动到顶部（新消息显示在最前面）
-  if (elements.autoScrollCheckbox.checked && filteredLogs.length > 0) {
-    elements.logList.scrollTop = 0;
+  // 手动滚动后处理
+  if (!isUserScrolling && elements.mqttAutoScrollCheckbox.checked && filteredLogs.length > 0) {
+    elements.logList.scrollTop = elements.logList.scrollHeight;
   }
 }
 

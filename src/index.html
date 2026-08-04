@@ -25,6 +25,11 @@
           <span class="tool-nav-icon">MQ</span>
           <span>MQTT</span>
         </button>
+        <!-- Git 命令工具 -->
+        <button type="button" class="tool-nav-item" data-tool="git">
+          <span class="tool-nav-icon">GI</span>
+          <span>Git 命令</span>
+        </button>
         <!-- JSON 格式化工具 -->
         <button type="button" class="tool-nav-item" data-tool="json">
           <span class="tool-nav-icon">JS</span>
@@ -281,6 +286,33 @@
             </section>
           </main>
         </div>
+      </div>
+      <!-- Git 命令工具 -->
+      <div class="tool-view" data-tool-view="git">
+        <section class="panel git-panel">
+          <div class="panel-title-row">
+            <h2>Git 命令库</h2>
+            <span id="git-match-count" class="panel-metric">0</span>
+          </div>
+
+          <label class="field git-search">
+            <span>搜索场景、解释、命令</span>
+            <input id="git-search-input" type="search" placeholder="输入关键字快速定位" />
+          </label>
+
+          <div class="publish-tabs git-tabs" id="git-tabs">
+            <button type="button" class="publish-tab active" data-git-tab="commands">Git 命令</button>
+            <button type="button" class="publish-tab" data-git-tab="scenes">场景命令</button>
+          </div>
+
+          <div id="git-command-panel" class="publish-tab-panel active">
+            <div id="git-command-groups" class="git-command-groups"></div>
+          </div>
+
+          <div id="git-scenario-panel" class="publish-tab-panel">
+            <div id="git-scenario-list" class="git-scenario-list"></div>
+          </div>
+        </section>
       </div>
       <!-- JSON 格式化工具 -->
       <div class="tool-view" data-tool-view="json">

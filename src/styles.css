@@ -59,7 +59,9 @@ textarea {
   display: grid;
   grid-template-columns: var(--tool-rail-width) minmax(0, 1fr);
   gap: 16px;
+  height: calc(100vh - 36px);
   min-height: calc(100vh - 36px);
+  overflow: hidden;
 }
 
 .tool-rail {
@@ -1858,6 +1860,212 @@ body.is-resizing-layout {
   position: relative;
 }
 
+.git-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: auto;
+}
+
+.git-search {
+  margin-bottom: 0;
+}
+
+.git-panel .publish-tab-panel {
+  min-height: 0;
+}
+
+.git-panel .publish-tab-panel.active {
+  display: block;
+}
+
+.git-panel #git-command-panel.active {
+  display: flex;
+  flex-direction: column;
+}
+
+.git-command-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-height: 0;
+  overflow: visible;
+}
+
+.git-command-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.git-command-section h3 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.git-table-wrap {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid rgba(39, 54, 51, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.git-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.git-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgba(248, 250, 252, 0.96);
+}
+
+.git-table th,
+.git-table td {
+  padding: 13px 16px;
+  border-bottom: 1px solid rgba(39, 54, 51, 0.08);
+  text-align: left;
+  vertical-align: top;
+}
+
+.git-table th {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.git-table td {
+  color: #0f172a;
+  line-height: 1.55;
+}
+
+.git-table tr:hover td {
+  background: rgba(240, 253, 250, 0.5);
+}
+
+.git-command-code,
+.git-scenario-command {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-family: "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.git-scenario-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow: visible;
+}
+
+.git-scenario-item {
+  border: 1px solid rgba(39, 54, 51, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
+  overflow: hidden;
+}
+
+.git-scenario-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.git-scenario-summary::-webkit-details-marker {
+  display: none;
+}
+
+.git-scenario-title {
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.git-scenario-meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.git-scenario-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 16px;
+}
+
+.git-scenario-explanation {
+  margin: 0;
+  color: #334155;
+  line-height: 1.6;
+}
+
+.git-scenario-command-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.git-scenario-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.git-scenario-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(39, 54, 51, 0.08);
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.75);
+}
+
+.git-scenario-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.git-scenario-step-index {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.git-scenario-step-desc {
+  margin: 0;
+  color: #475569;
+  line-height: 1.6;
+}
+
+.git-empty {
+  padding: 24px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
 .publish-history-search {
   margin-bottom: 12px;
 }
@@ -2691,9 +2899,11 @@ button {
 }
 
 .root-shell {
+  height: calc(100vh - 28px);
   grid-template-columns: var(--tool-rail-width) minmax(0, 1fr);
   gap: 14px;
   min-height: calc(100vh - 28px);
+  overflow: hidden;
 }
 
 .tool-rail {
@@ -2784,6 +2994,14 @@ button {
 .tool-view.active {
   min-width: 0;
   height: 100%;
+  min-height: 0;
+}
+
+.workspace-shell {
+  overflow-y: scroll;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 .app-shell {

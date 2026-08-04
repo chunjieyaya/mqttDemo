@@ -1,5 +1,203 @@
 const NETWORK_AUTO_REFRESH_SECONDS = 7;
 const LAN_PORT_SCAN_PROTOCOLS = ["TCP", "UDP"];
+const GIT_COMMAND_GROUPS = [
+  {
+    title: "一、项目初始与克隆",
+    commands: [
+      { command: "git init", useCase: "在当前文件夹里创建一个空的 Git 仓库", explanation: "你有一个新项目文件夹，想用 Git 管理它。" },
+      { command: "git clone <url>", useCase: "把远程仓库完整复制到本地", explanation: "第一次参与团队项目，或下载别人的开源代码。" },
+    ],
+  },
+  {
+    title: "二、日常修改与提交",
+    commands: [
+      { command: "git status", useCase: "查看当前工作区有哪些文件被改了", explanation: "随时想知道自己改了什么、漏了什么。" },
+      { command: "git add <file>", useCase: "把某个文件加入暂存区", explanation: "只想提交某一个文件，而不是全部修改。" },
+      { command: "git add .", useCase: "把所有改动加入暂存区", explanation: "确认这一批改动都要提交。" },
+      { command: 'git commit -m "说明"', useCase: "把暂存区改动打成一个版本", explanation: "完成一个小功能或修了一个 Bug，想保存一个快照。" },
+      { command: 'git commit -am "说明"', useCase: "跳过 add，直接提交已跟踪文件的改动", explanation: "适合只改了几个已有文件的快速提交。" },
+      { command: "git rm <file>", useCase: "删除文件并从 Git 跟踪中移除", explanation: "不再需要某个文件，想彻底删掉。" },
+      { command: "git mv <old> <new>", useCase: "重命名或移动文件", explanation: "整理项目结构，把文件移到新的文件夹。" },
+    ],
+  },
+  {
+    title: "三、查看历史与对比",
+    commands: [
+      { command: "git log", useCase: "按时间倒序显示所有提交记录", explanation: "想看项目历史版本、每次改动详情。" },
+      { command: "git log --oneline", useCase: "精简显示提交历史，每次提交一行", explanation: "快速浏览历史，不关心详细信息。" },
+      { command: "git diff", useCase: "查看工作区里哪些文件做了改动", explanation: "提交前检查自己改了哪些代码，防止误提交。" },
+      { command: "git diff --staged", useCase: "查看暂存区和上一次提交有什么区别", explanation: "准备提交前，确认加入暂存区的改动对不对。" },
+      { command: "git show <commit-id>", useCase: "查看某次提交的具体改动内容", explanation: "想回看某次提交改了哪些代码。" },
+    ],
+  },
+  {
+    title: "四、撤销与回退",
+    commands: [
+      { command: "git checkout -- <file>", useCase: "放弃某个文件在工作区的所有修改", explanation: "改乱了某个文件，想回到修改之前的状态。" },
+      { command: "git restore <file>", useCase: "新版 Git 替代 checkout 的命令，效果一样", explanation: "同上，推荐用这个。" },
+      { command: "git reset HEAD <file>", useCase: "把某个文件从暂存区移出来，但工作区不改动", explanation: "不小心 add 了不想提交的文件。" },
+      { command: "git reset --soft <commit>", useCase: "回退到某次提交，工作区和暂存区内容不变", explanation: "想重新整理几次提交，合并成一个。" },
+      { command: "git reset --mixed <commit>", useCase: "回退到某次提交，保留工作区改动但清空暂存区", explanation: "想撤掉之前的提交，但保留代码改动重新提交。" },
+      { command: "git reset --hard <commit>", useCase: "回退到某次提交，工作区也变成指定状态", explanation: "想彻底回到某次提交之后的状态，危险操作。" },
+      { command: "git revert <commit>", useCase: "生成一个新提交，抵消某次提交的改动", explanation: "想撤销线上改动，又不想改历史，安全。" },
+      { command: "git stash", useCase: "临时保存当前未提交改动", explanation: "正在改一半代码，突然要切分支修 Bug。" },
+      { command: "git stash pop", useCase: "把刚才暂存起来的改动恢复回来", explanation: "修完 Bug 后，继续之前的开发。" },
+    ],
+  },
+  {
+    title: "五、分支管理",
+    commands: [
+      { command: "git branch", useCase: "列出本地所有分支，当前分支前面有星号", explanation: "看看现在有几个分支，自己在哪个分支上。" },
+      { command: "git branch <name>", useCase: "基于当前分支创建一个新分支", explanation: "要开发一个新功能，不想影响主分支。" },
+      { command: "git branch -d <name>", useCase: "删除本地某个已合并分支", explanation: "功能开发完了，清理废弃分支。" },
+      { command: "git branch -D <name>", useCase: "强制删除本地分支", explanation: "确定不要某个分支了，强行清理。" },
+      { command: "git switch <name>", useCase: "切换到另一个已存在的分支", explanation: "从主分支切到功能分支开发。" },
+      { command: "git switch -c <name>", useCase: "创建并切换到新分支", explanation: "一步到位，创建分支并立刻打开它。" },
+      { command: "git checkout <name>", useCase: "老版本切换分支命令", explanation: "习惯了 checkout 的老手继续用。" },
+      { command: "git checkout -b <name>", useCase: "老版本创建并切换分支", explanation: "同上。" },
+      { command: "git merge <name>", useCase: "把另一个分支的改动合并到当前分支", explanation: "功能开发完，把功能分支合入主分支。" },
+      { command: "git rebase <name>", useCase: "把当前分支变基到另一个分支最新提交后面", explanation: "让历史更线性整洁，避免出现分叉，谨慎使用。" },
+    ],
+  },
+  {
+    title: "六、远程协作",
+    commands: [
+      { command: "git remote -v", useCase: "查看当前仓库关联了哪些远程地址", explanation: "忘了远程叫什么、地址对不对。" },
+      { command: "git remote add <别名> <url>", useCase: "给远程仓库起个名字并关联上", explanation: "第一次把自己的仓库和 GitHub 连起来。" },
+      { command: "git fetch <remote>", useCase: "从远程下载所有新提交和分支，但不自动合并", explanation: "想先看看远程有什么新东西，再决定怎么处理。" },
+      { command: "git pull", useCase: "fetch + merge，把远程提交合并到当前分支", explanation: "每天上班第一件事，把团队最新代码拉到本地。" },
+      { command: "git pull --rebase", useCase: "拉取远程代码并用 rebase 方式合并", explanation: "不喜欢 merge 产生分叉，喜欢直线历史。" },
+      { command: "git push", useCase: "把本地当前分支的新提交推送到远程对应分支", explanation: "写完代码、提交后，上传到远程仓库。" },
+      { command: "git push -u origin <分支>", useCase: "第一次推送某个分支时，设置远程跟踪关系", explanation: "首次把本地分支推送到远程，比如新的 main。" },
+      { command: "git push origin --delete <分支>", useCase: "删除远程仓库上的某个分支", explanation: "功能上线后，清理远程的 feature 分支。" },
+    ],
+  },
+  {
+    title: "七、标签与发布",
+    commands: [
+      { command: "git tag", useCase: "列出所有标签", explanation: "想看项目发布了哪些版本。" },
+      { command: "git tag <名字>", useCase: "在当前提交上打一个标签", explanation: "项目达到里程碑，标记一个版本。" },
+      { command: "git push origin --tags", useCase: "把本地所有标签推送到远程", explanation: "让团队成员也能看到版本标签。" },
+    ],
+  },
+  {
+    title: "八、其他实用命令",
+    commands: [
+      { command: "git shortlog", useCase: "按作者分组显示提交记录", explanation: "统计每个人贡献了多少次提交。" },
+      { command: "git blame <file>", useCase: "逐行显示某个文件每一行是谁最后一次修改的", explanation: "发现一行有 Bug，想知道是谁写的、什么时候写的。" },
+      { command: "git reflog", useCase: "显示所有 HEAD 移动记录", explanation: "不小心 reset --hard 丢了东西，用它找回历史。" },
+      { command: "git gc", useCase: "清理 Git 仓库中无用对象，压缩存储", explanation: "仓库越来越大，想瘦身一下。" },
+    ],
+  },
+];
+const GIT_COMMANDS = GIT_COMMAND_GROUPS.flatMap((group) => group.commands);
+const GIT_SCENARIOS = [
+  {
+    title: "git 现有代码推送到远程",
+    useCase: "本地开发完成后同步到远端分支",
+    explanation: "适合把当前修改提交给团队或备份到远程仓库。",
+    steps: [
+      { command: "git init", description: "如果当前项目还没有 Git 仓库，先初始化一个仓库，这样后面的 add、commit、push 才有基础。" },
+      { command: "git remote add origin <repo-url>", description: "把远程仓库地址关联到本地仓库，后面 push 才知道推到哪里。" },
+      { command: "git branch -M main", description: "把当前分支统一命名为 main，避免默认分支名是 master 时和远程不一致。" },
+      { command: "git status", description: "检查当前工作区状态，确认哪些文件被修改、哪些文件还没有加入暂存区。" },
+      { command: "git add .", description: "把当前目录下所有改动加入暂存区，表示这些内容准备进入下一次提交。" },
+      { command: 'git commit -m "feat: 提交说明"', description: "把暂存区内容生成一个本地提交，提交说明要写清楚本次改了什么。" },
+      { command: "git push -u origin main", description: "第一次推送时顺便建立上游跟踪关系，之后直接 git push 就能同步 main。" },
+    ],
+  },
+  {
+    title: "git 删除上次提交",
+    useCase: "刚提交完，发现提交内容或信息不对",
+    explanation: "如果只是想撤销最近一次本地提交并保留代码，可以用 soft reset；如果已经推到远程，通常更适合用 revert。",
+    steps: [
+      { command: "git reset --soft HEAD~1", description: "撤销最近一次提交，但保留代码改动并继续放在暂存区里，方便马上重新提交；这更适合尚未推送到远程的情况。" },
+      { command: "git status", description: "确认撤销后的文件状态，检查这些改动是否仍在暂存区。" },
+      { command: 'git commit -m "修正后的提交说明"', description: "用新的提交说明重新生成提交，适合修正刚才写错的 commit message。" },
+    ],
+  },
+  {
+    title: "git 创建分支",
+    useCase: "开始一个新功能或者修复任务",
+    explanation: "先从当前分支切出一个干净的新分支，互不干扰。",
+    steps: [
+      { command: "git status", description: "先确认当前工作区干净，避免带着未提交改动切分支造成混乱。" },
+      { command: "git switch -c feature/login", description: "基于当前分支创建 feature/login，并立即切换过去开始开发。" },
+      { command: "git branch", description: "查看分支列表，确认星号已经落在新建分支上。" },
+    ],
+  },
+  {
+    title: "git 合并分支到主干",
+    useCase: "功能开发完成，需要合回主分支",
+    explanation: "常见于开发分支已经验证通过，准备合并到 main 或 master。",
+    steps: [
+      { command: "git switch main", description: "切回主干分支，后续合并动作会发生在 main 上。" },
+      { command: "git pull origin main", description: "先同步远程主干最新代码，降低合并冲突概率。" },
+      { command: "git merge feature/login", description: "把 feature/login 分支中的提交合并进当前 main 分支。" },
+      { command: "git push origin main", description: "把合并后的 main 推送到远程，让远程主干也包含这次功能改动。" },
+    ],
+  },
+  {
+    title: "git 拉取远程最新代码",
+    useCase: "团队有人已经提交了新内容",
+    explanation: "先更新本地代码，避免后续提交建立在旧代码上。",
+    steps: [
+      { command: "git status", description: "拉取前先看本地有没有未提交改动，避免 pull 时出现不必要的冲突。" },
+      { command: "git pull origin main", description: "从远程 origin 拉取 main 分支最新提交，并合并到当前分支。" },
+      { command: "git status", description: "拉取后再确认工作区状态，看看是否合并成功、是否存在冲突。" },
+    ],
+  },
+  {
+    title: "git 只查看远程变化",
+    useCase: "想先看看远程仓库更新了什么",
+    explanation: "fetch 只拉信息不合并，适合先观察再决定。",
+    steps: [
+      { command: "git fetch origin", description: "只更新远程分支信息，不改动当前工作区和本地分支内容。" },
+      { command: "git log --oneline --graph --decorate --all", description: "用简洁图形方式查看本地和远程分支的提交差异。" },
+      { command: "git diff HEAD origin/main", description: "对比当前提交和远程 main 的代码差异，决定是否需要合并。" },
+    ],
+  },
+  {
+    title: "git 回退到某个提交",
+    useCase: "需要把当前分支回到指定版本",
+    explanation: "适合修复严重问题或快速回到一个稳定点。",
+    steps: [
+      { command: "git log --oneline", description: "先找到想回退到的提交编号，也就是 commit id。" },
+      { command: "git reset --hard <commit-id>", description: "把当前分支、暂存区和工作区都回退到指定提交，后续改动会被丢弃。" },
+      { command: "git status", description: "确认回退后的工作区是否干净，避免误以为还有旧改动残留。" },
+    ],
+  },
+  {
+    title: "git 暂存临时修改",
+    useCase: "当前工作还没做完，但要先切换任务",
+    explanation: "stash 会把未提交内容先收起来，等会儿还能拿回来。",
+    steps: [
+      { command: "git stash", description: "把当前未提交改动临时保存起来，让工作区恢复干净。" },
+      { command: "git switch other-branch", description: "切换到其他分支处理紧急任务，不会被刚才的半成品改动挡住。" },
+      { command: "git stash pop", description: "回到原任务后恢复刚才暂存的改动，并从 stash 列表里移除这份记录。" },
+    ],
+  },
+  {
+    title: "git 查看提交历史",
+    useCase: "定位是谁改了什么、什么时候改的",
+    explanation: "用更直观的图形方式看提交链路。",
+    steps: [
+      { command: "git log --oneline --graph --decorate", description: "用一行一个提交的方式查看历史，并显示分支/标签位置。" },
+      { command: "git show <commit-id>", description: "查看某个具体提交的作者、时间、说明和代码改动内容。" },
+      { command: "git diff <old-id> <new-id>", description: "对比两个提交之间的差异，适合追踪某段时间内到底改了什么。" },
+    ],
+  },
+  {
+    title: "git 克隆新项目并开始开发",
+    useCase: "第一次接手一个仓库",
+    explanation: "先把仓库拉到本地，再创建自己的开发分支。",
+    steps: [
+      { command: "git clone <repo-url>", description: "把远程仓库完整下载到本地，生成项目目录和 Git 历史；然后在仓库目录里继续操作。" },
+      { command: "git switch -c feature/work", description: "创建自己的开发分支，避免直接在主干上改代码。" },
+      { command: "git status", description: "确认当前分支和工作区状态，确保可以开始开发。" },
+    ],
+  },
+];
 
 const state = {
   isConnected: false,
@@ -27,6 +225,8 @@ const state = {
   publishHistorySearch: "",
   publishFavoritesSearch: "",
   editingFavoriteNoteIndex: null,
+  gitTab: "commands",
+  gitSearchText: "",
   networkTab: "history",
   networkFavoritesSearch: "",
   editingNetworkLogNoteIndex: null,
@@ -128,6 +328,13 @@ const elements = {
   publishHistoryLoadMoreBar: document.querySelector("#publish-history-load-more-bar"),
   publishHistoryLoadMoreButton: document.querySelector("#publish-history-load-more-button"),
   publishFavoritesList: document.querySelector("#publish-favorites-list"),
+  gitTabs: document.querySelector("#git-tabs"),
+  gitSearchInput: document.querySelector("#git-search-input"),
+  gitMatchCount: document.querySelector("#git-match-count"),
+  gitCommandPanel: document.querySelector("#git-command-panel"),
+  gitScenarioPanel: document.querySelector("#git-scenario-panel"),
+  gitCommandGroups: document.querySelector("#git-command-groups"),
+  gitScenarioList: document.querySelector("#git-scenario-list"),
   toast: document.querySelector("#toast"),
   subscriptionOptions: document.querySelector("#subscription-options"),
   lanIpRangeInput: document.querySelector("#lan-ip-range-input"),
@@ -370,6 +577,18 @@ function bindEvents() {
       state.publishTab = button.dataset.publishTab;
       renderPublishTabs();
     });
+  });
+
+  elements.gitTabs.querySelectorAll("[data-git-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.gitTab = button.dataset.gitTab || "commands";
+      renderGitTool();
+    });
+  });
+
+  elements.gitSearchInput.addEventListener("input", () => {
+    state.gitSearchText = elements.gitSearchInput.value.trim();
+    renderGitTool();
   });
 
   elements.publishFavoritesList.addEventListener("click", handlePublishFavoritesClick);
@@ -849,6 +1068,7 @@ function renderAll() {
   renderPublishTabs();
   renderLogPauseButton();
   renderLogs();
+  renderGitTool();
   renderNetworkState();
   renderNetworkClientTargetModes();
   renderNetworkLogs();
@@ -1155,6 +1375,154 @@ function renderPublishTabs() {
   } else if (state.publishTab === "favorites") {
     renderPublishFavorites();
   }
+}
+
+function renderGitTool() {
+  if (elements.gitSearchInput && elements.gitSearchInput.value !== state.gitSearchText) {
+    elements.gitSearchInput.value = state.gitSearchText;
+  }
+
+  renderGitTabs();
+  renderGitCommands();
+  renderGitScenarios();
+}
+
+function renderGitTabs() {
+  elements.gitTabs.querySelectorAll("[data-git-tab]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.gitTab === state.gitTab);
+  });
+
+  elements.gitCommandPanel.classList.toggle("active", state.gitTab === "commands");
+  elements.gitScenarioPanel.classList.toggle("active", state.gitTab === "scenes");
+}
+
+function renderGitCommands() {
+  const keyword = normalizeGitSearchText(state.gitSearchText);
+  const filteredGroups = getFilteredGitCommandGroups(keyword);
+  const commandCount = filteredGroups.reduce((total, group) => total + group.commands.length, 0);
+
+  if (state.gitTab !== "commands") {
+    return;
+  }
+
+  elements.gitMatchCount.textContent = `共 ${commandCount} 条`;
+
+  if (!commandCount) {
+    elements.gitCommandGroups.innerHTML = '<div class="git-empty">没有找到匹配的 Git 命令</div>';
+    return;
+  }
+
+  elements.gitCommandGroups.innerHTML = filteredGroups
+    .map((group) => `
+      <section class="git-command-section">
+        <h3>${escapeHtml(group.title)}</h3>
+        <div class="git-table-wrap">
+          <table class="git-table">
+            <thead>
+              <tr>
+                <th>命令</th>
+                <th>白话解释</th>
+                <th>典型使用场景</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${group.commands.map((item) => `
+                <tr>
+                  <td><code class="git-command-code">${escapeHtml(item.command)}</code></td>
+                  <td>${escapeHtml(item.useCase)}</td>
+                  <td>${escapeHtml(item.explanation)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `)
+    .join("");
+}
+
+function renderGitScenarios() {
+  const keyword = normalizeGitSearchText(state.gitSearchText);
+  const filteredScenarios = GIT_SCENARIOS.filter((item) => gitScenarioMatches(item, keyword));
+
+  if (state.gitTab !== "scenes") {
+    return;
+  }
+
+  elements.gitMatchCount.textContent = `共 ${filteredScenarios.length} 个场景`;
+
+  if (!filteredScenarios.length) {
+    elements.gitScenarioList.innerHTML = '<div class="git-empty">没有找到匹配的场景命令</div>';
+    return;
+  }
+
+  // 场景命令用 details/summary 做折叠，搜索时自动展开命中的项，方便快速定位。
+  elements.gitScenarioList.innerHTML = filteredScenarios
+    .map((item) => `
+      <details class="git-scenario-item" ${keyword ? "open" : ""}>
+        <summary class="git-scenario-summary">
+          <span class="git-scenario-title">${escapeHtml(item.title)}</span>
+          <span class="git-scenario-meta">${escapeHtml(item.useCase)}</span>
+        </summary>
+        <div class="git-scenario-body">
+          <p class="git-scenario-explanation">${escapeHtml(item.explanation)}</p>
+          <div class="git-scenario-step-list">
+            ${item.steps.map((step, index) => `
+              <div class="git-scenario-step">
+                <div class="git-scenario-step-head">
+                  <span class="git-scenario-step-index">步骤 ${index + 1}</span>
+                  <code class="git-scenario-command">${escapeHtml(step.command)}</code>
+                </div>
+                <p class="git-scenario-step-desc">${escapeHtml(step.description)}</p>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </details>
+    `)
+    .join("");
+}
+
+function normalizeGitSearchText(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function getFilteredGitCommandGroups(keyword) {
+  return GIT_COMMAND_GROUPS
+    .map((group) => ({
+      ...group,
+      commands: group.commands.filter((item) => gitItemMatches(item, keyword)),
+    }))
+    .filter((group) => group.commands.length);
+}
+
+function gitItemMatches(item, keyword) {
+  if (!keyword) {
+    return true;
+  }
+
+  return [
+    item.command,
+    item.useCase,
+    item.explanation,
+  ].some((text) => String(text || "").toLowerCase().includes(keyword));
+}
+
+function gitScenarioMatches(item, keyword) {
+  if (!keyword) {
+    return true;
+  }
+
+  const haystack = [
+    item.title,
+    item.useCase,
+    item.explanation,
+    ...(item.steps || []).flatMap((step) => [step.command, step.description]),
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  return haystack.includes(keyword);
 }
 
 function renderPublishHistory() {

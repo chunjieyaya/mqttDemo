@@ -145,23 +145,13 @@
 
                   <label class="field">
                     <span>连接 IP</span>
-                    <select id="server-local-ip-input" aria-label="选择 MQTT 服务端连接 IP"></select>
-                  </label>
-                </div>
-
-                <div class="grid-two">
-                  <label class="field">
-                    <span>服务端用户名</span>
-                    <input id="server-username-input" type="text" placeholder="留空则不启用认证" />
-                  </label>
-
-                  <label class="field">
-                    <span>服务端密码</span>
-                    <input id="server-password-input" type="password" placeholder="留空则不启用认证" />
+                    <input id="server-local-ip-input" type="text" list="server-local-ip-options" placeholder="选择或输入 IP" autocomplete="off" aria-label="选择或输入 MQTT 服务端连接 IP" />
+                    <datalist id="server-local-ip-options"></datalist>
                   </label>
                 </div>
 
                 <p class="muted-text server-hint">服务端会监听所有网卡；请选择其他设备实际可访问的连接 IP，并与监听端口组成 MQTT Broker 地址。IP 变化后请重新查看并使用新的地址。</p>
+                <p class="muted-text server-hint">认证规则：管理端使用固定账号；设备端用户名为 <code>Signature|aopDevice</code>，密码为根据 Client ID 计算的 HMAC-SHA1 Base64 值。不允许匿名连接。</p>
 
                 <div class="action-row">
                   <div class="stacked-action">
@@ -423,7 +413,7 @@
               <option>HEAD</option>
               <option>OPTIONS</option>
             </select>
-            <input id="http-url-input" type="url" placeholder="https://example.com/api/users" />
+            <input id="http-url-input" type="url" placeholder="http://192.168.1.10:8080/api/aop/config" value="http://192.168.1.10:8080/api/aop/config" />
             <button id="http-send-button" class="primary-button" type="button">发送</button>
           </div>
 

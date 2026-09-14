@@ -299,8 +299,6 @@ const elements = {
   serverInput: document.querySelector("#server-input"),
   portInput: document.querySelector("#port-input"),
   serverListenPortInput: document.querySelector("#server-listen-port-input"),
-  serverUsernameInput: document.querySelector("#server-username-input"),
-  serverPasswordInput: document.querySelector("#server-password-input"),
   usernameInput: document.querySelector("#username-input"),
   passwordInput: document.querySelector("#password-input"),
   clientIdInput: document.querySelector("#client-id-input"),
@@ -555,7 +553,7 @@ function bindEvents() {
   elements.toolNav.addEventListener("click", handleToolNavClick);
   elements.connectButton.addEventListener("click", handleConnectToggle);
   elements.serverToggleButton.addEventListener("click", handleServerToggle);
-  // 此下拉框只用于选择展示给客户端的连接地址；Broker 实际仍监听所有网卡。
+  // 此输入框支持选择本机 IP，也允许输入其他 MQTT 服务器地址；Broker 实际仍监听所有网卡。
   elements.serverLocalIpInput.addEventListener("change", renderConnectionState);
   elements.serverClientCountButton.addEventListener("click", () => {
     state.isServerClientPanelOpen = !state.isServerClientPanelOpen;
@@ -888,8 +886,6 @@ function bindEvents() {
     elements.serverInput,
     elements.portInput,
     elements.serverListenPortInput,
-    elements.serverUsernameInput,
-    elements.serverPasswordInput,
     elements.usernameInput,
     elements.passwordInput,
     elements.clientIdInput,
@@ -1118,8 +1114,6 @@ function applyState(nextState) {
   elements.serverInput.value = nextState.config?.server || "";
   elements.portInput.value = String(nextState.config?.port || 1883);
   elements.serverListenPortInput.value = String(nextState.config?.serverListenPort || 1883);
-  elements.serverUsernameInput.value = nextState.config?.serverUsername || "";
-  elements.serverPasswordInput.value = nextState.config?.serverPassword || "";
   elements.usernameInput.value = nextState.config?.username || "";
   elements.passwordInput.value = nextState.config?.password || "";
   elements.clientIdInput.value = clientId;
@@ -1180,16 +1174,17 @@ function renderActiveTool() {
 
 function renderConnectionState() {
   elements.localIpInput.value = state.localIp;
-  const previousServerIp = elements.serverLocalIpInput.value;
-  elements.serverLocalIpInput.innerHTML = state.localIps.length
-    ? state.localIps.map((entry) => {
-      const details = [entry.interfaceName, entry.mac].filter(Boolean).map(escapeHtml).join(" / ");
-      return `<option value="${escapeHtml(entry.address)}">${escapeHtml(entry.address)}${details ? `（${details}）` : ""}</option>`;
-    }).join("")
-    : '<option value="">未找到可用 IPv4</option>';
-  elements.serverLocalIpInput.value = state.localIps.some((entry) => entry.address === previousServerIp)
-    ? previousServerIp
-    : state.localIps[0]?.address || "";
+  const currentServerIp = elements.serverLocalIpInput.value.trim();
+  const serverIpOptions = document.querySelector("#server-local-ip-options");
+  if (serverIpOptions) {
+    serverIpOptions.innerHTML = state.localIps.length
+      ? state.localIps.map((entry) => {
+        const details = [entry.interfaceName, entry.mac].filter(Boolean).map(escapeHtml).join(" / ");
+        return `<option value="${escapeHtml(entry.address)}">${escapeHtml(entry.address)}${details ? `（${details}）` : ""}</option>`;
+      }).join("")
+      : '<option value="">未找到可用 IPv4</option>';
+  }
+  elements.serverLocalIpInput.value = currentServerIp || state.localIps[0]?.address || "";
   elements.configPath.textContent = state.configPath ? `配置文件：${state.configPath}` : "";
   elements.connectButton.textContent = state.isConnected ? "断开连接" : "连接";
   elements.serverToggleButton.textContent = state.isServerRunning ? "停止服务器" : "启动服务器";
@@ -1859,6 +1854,7 @@ function syncHttpParamsFromUrl() {
 }
 
 async function handleHttpSend() {
+  clearHttpResponse();
   const rawUrl = elements.httpUrlInput.value.trim();
   const method = elements.httpMethodSelect.value;
   if (!rawUrl) {
@@ -3909,8 +3905,6 @@ async function handleServerToggle() {
 
     await window.mqttApi.startServer({
       serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
-      serverUsername: elements.serverUsernameInput.value.trim(),
-      serverPassword: elements.serverPasswordInput.value.trim(),
     });
     showToast("MQTT 服务器已启动");
   } catch (error) {
@@ -4438,8 +4432,6 @@ function getConnectionPayload() {
     server: elements.serverInput.value.trim(),
     port: Number(elements.portInput.value) || 1883,
     serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
-    serverUsername: elements.serverUsernameInput.value.trim(),
-    serverPassword: elements.serverPasswordInput.value.trim(),
     username: elements.usernameInput.value.trim(),
     password: elements.passwordInput.value,
     clientId: elements.clientIdInput.value.trim() || createDefaultClientId(),
@@ -4468,13 +4460,6 @@ function getWebSocketClientUrlForConfig() {
   } catch {
     return elements.websocketUrlInput.value.trim();
   }
-}
-
-function isServerAuthEnabled() {
-  return Boolean(
-    elements.serverUsernameInput.value.trim()
-    || elements.serverPasswordInput.value.trim()
-  );
 }
 
 function scheduleConfigSync() {

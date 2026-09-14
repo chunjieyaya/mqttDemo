@@ -3,6 +3,7 @@ const path = require("path");
 const fs = require("fs");
 const fsPromises = require("fs/promises");
 const os = require("os");
+const crypto = require("crypto");
 const net = require("net");
 const dgram = require("dgram");
 const dns = require("dns").promises;
@@ -19,8 +20,6 @@ const DEFAULT_CONFIG = {
   server: "localhost",
   port: 1883,
   serverListenPort: 1883,
-  serverUsername: "",
-  serverPassword: "",
   username: "",
   password: "",
   clientId: "",
@@ -52,6 +51,10 @@ const TCP_BATCH_CONNECT_TIMEOUT = 1800;
 const LAN_PORT_SCAN_TIMEOUT = 300;
 const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
 const PROCESS_COMMAND_CACHE_MS = 60 * 1000;
+const MQTT_SERVER_ADMIN_USERNAME = "aopadmin";
+const MQTT_SERVER_ADMIN_PASSWORD = "aopadmin123";
+const MQTT_SERVER_DEVICE_USERNAME = "Signature|aopDevice";
+const MQTT_SERVER_DEVICE_PASSWORD_KEY = "obu8k6togwsfcwpsbemvfznx3cmnqjti";
 
 let processCommandMapCache = null;
 let processCommandMapCacheAt = 0;
@@ -109,15 +112,22 @@ class MqttService {
     try {
       const content = await fsPromises.readFile(this.getConfigPath(), "utf8");
       const parsed = JSON.parse(content);
+      // 旧版本保存过可编辑的服务端账号密码；固定认证启用后不再加载这些废弃字段。
+      const currentConfig = { ...parsed };
+      const hasLegacyServerAuth = Object.hasOwn(currentConfig, "serverUsername")
+        || Object.hasOwn(currentConfig, "serverPassword");
+      delete currentConfig.serverUsername;
+      delete currentConfig.serverPassword;
       this.config = {
         ...DEFAULT_CONFIG,
-        ...parsed,
-        serverUsername: String(parsed.serverUsername ?? "").trim(),
-        serverPassword: String(parsed.serverPassword ?? "").trim(),
-        username: String(parsed.username ?? "").trim(),
-        password: String(parsed.password ?? ""),
-        subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+        ...currentConfig,
+        username: String(currentConfig.username ?? "").trim(),
+        password: String(currentConfig.password ?? ""),
+        subscriptions: Array.isArray(currentConfig.subscriptions) ? currentConfig.subscriptions : [],
       };
+      if (hasLegacyServerAuth) {
+        await this.saveConfig();
+      }
     } catch (error) {
       if (error.code !== "ENOENT") {
         this.pushSystemLog(`加载配置失败: ${error.message}`);
@@ -263,30 +273,32 @@ class MqttService {
 
   // 合并并校验局部配置更新，然后持久化并通知前端刷新。
   async updateConfig(partialConfig) {
+    // 忽略旧前端可能仍提交的服务端账号密码，防止废弃字段重新写回配置文件。
+    const currentPartialConfig = { ...(partialConfig || {}) };
+    delete currentPartialConfig.serverUsername;
+    delete currentPartialConfig.serverPassword;
     this.config = {
       ...this.config,
-      ...partialConfig,
-      port: Number(partialConfig.port ?? this.config.port) || 1883,
-      serverListenPort: Number(partialConfig.serverListenPort ?? this.config.serverListenPort) || 1883,
-      tcpClientPort: Number(partialConfig.tcpClientPort ?? this.config.tcpClientPort) || 9000,
-      tcpClientTargetMode: normalizeNetworkTargetMode(partialConfig.tcpClientTargetMode ?? this.config.tcpClientTargetMode),
-      tcpClientIpRange: String(partialConfig.tcpClientIpRange ?? this.config.tcpClientIpRange ?? "").trim(),
-      tcpServerListenPort: Number(partialConfig.tcpServerListenPort ?? this.config.tcpServerListenPort) || 9000,
-      udpClientPort: Number(partialConfig.udpClientPort ?? this.config.udpClientPort) || 9000,
-      udpClientTargetMode: normalizeNetworkTargetMode(partialConfig.udpClientTargetMode ?? this.config.udpClientTargetMode),
-      udpClientIpRange: String(partialConfig.udpClientIpRange ?? this.config.udpClientIpRange ?? "").trim(),
-      udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
-      udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
-      broadcastListenPort: Number(partialConfig.broadcastListenPort ?? this.config.broadcastListenPort) || 9000,
-      serverUsername: String(partialConfig.serverUsername ?? this.config.serverUsername ?? "").trim(),
-      serverPassword: String(partialConfig.serverPassword ?? this.config.serverPassword ?? "").trim(),
-      websocketUrl: String(partialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
-      websocketServerListenPort: Number(partialConfig.websocketServerListenPort ?? this.config.websocketServerListenPort) || 8081,
-      websocketMessageType: normalizeMessageType(partialConfig.websocketMessageType ?? this.config.websocketMessageType, 1),
-      networkSendType: Number(partialConfig.networkSendType ?? this.config.networkSendType) || 1,
-      clientId: String(partialConfig.clientId ?? this.config.clientId ?? "").trim(),
-      subscriptions: Array.isArray(partialConfig.subscriptions)
-        ? [...new Set(partialConfig.subscriptions.filter(Boolean))]
+      ...currentPartialConfig,
+      port: Number(currentPartialConfig.port ?? this.config.port) || 1883,
+      serverListenPort: Number(currentPartialConfig.serverListenPort ?? this.config.serverListenPort) || 1883,
+      tcpClientPort: Number(currentPartialConfig.tcpClientPort ?? this.config.tcpClientPort) || 9000,
+      tcpClientTargetMode: normalizeNetworkTargetMode(currentPartialConfig.tcpClientTargetMode ?? this.config.tcpClientTargetMode),
+      tcpClientIpRange: String(currentPartialConfig.tcpClientIpRange ?? this.config.tcpClientIpRange ?? "").trim(),
+      tcpServerListenPort: Number(currentPartialConfig.tcpServerListenPort ?? this.config.tcpServerListenPort) || 9000,
+      udpClientPort: Number(currentPartialConfig.udpClientPort ?? this.config.udpClientPort) || 9000,
+      udpClientTargetMode: normalizeNetworkTargetMode(currentPartialConfig.udpClientTargetMode ?? this.config.udpClientTargetMode),
+      udpClientIpRange: String(currentPartialConfig.udpClientIpRange ?? this.config.udpClientIpRange ?? "").trim(),
+      udpClientLocalPort: Number(currentPartialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
+      udpServerListenPort: Number(currentPartialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
+      broadcastListenPort: Number(currentPartialConfig.broadcastListenPort ?? this.config.broadcastListenPort) || 9000,
+      websocketUrl: String(currentPartialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
+      websocketServerListenPort: Number(currentPartialConfig.websocketServerListenPort ?? this.config.websocketServerListenPort) || 8081,
+      websocketMessageType: normalizeMessageType(currentPartialConfig.websocketMessageType ?? this.config.websocketMessageType, 1),
+      networkSendType: Number(currentPartialConfig.networkSendType ?? this.config.networkSendType) || 1,
+      clientId: String(currentPartialConfig.clientId ?? this.config.clientId ?? "").trim(),
+      subscriptions: Array.isArray(currentPartialConfig.subscriptions)
+        ? [...new Set(currentPartialConfig.subscriptions.filter(Boolean))]
         : this.config.subscriptions,
     };
     await this.saveConfig();
@@ -435,12 +447,9 @@ class MqttService {
     this.sendToRenderer("mqtt:state", this.getState());
   }
 
-  // 认证开关只由服务端账号密码决定；两者为空时必须允许匿名连接。
+  // 服务端认证规则与 MyMqServer.cs 保持一致，始终拒绝匿名连接。
   isMqttServerAuthEnabled() {
-    return Boolean(
-      String(this.config.serverUsername || "").trim()
-      || String(this.config.serverPassword || "").trim()
-    );
+    return true;
   }
 
   // 安全地向渲染进程发送 IPC 消息，窗口不存在时直接忽略。
@@ -730,8 +739,6 @@ class MqttService {
     const listenPort = Number(serverConfig?.serverListenPort ?? this.config.serverListenPort) || 1883;
     await this.updateConfig({
       serverListenPort: listenPort,
-      serverUsername: String(serverConfig?.serverUsername ?? this.config.serverUsername ?? "").trim(),
-      serverPassword: String(serverConfig?.serverPassword ?? this.config.serverPassword ?? "").trim(),
     });
 
     if (this.isServerRunning) {
@@ -751,24 +758,44 @@ class MqttService {
     });
 
     broker.authenticate = (client, username, password, callback) => {
-      const expectedUsername = String(this.config.serverUsername || "").trim();
-      const expectedPassword = String(this.config.serverPassword || "").trim();
-      const authEnabled = this.isMqttServerAuthEnabled();
+      const clientId = String(client?.id || "");
+      const actualUsername = bufferToUtf8(username);
+      const actualPassword = bufferToUtf8(password);
 
-      // 服务端用户名/密码都留空时兼容原行为：允许匿名 MQTT 客户端连接。
-      if (!authEnabled) {
+      // 面板服务使用固定管理账号，与原 C# 服务端的快捷认证规则保持一致。
+      if (
+        actualUsername === MQTT_SERVER_ADMIN_USERNAME
+        && actualPassword === MQTT_SERVER_ADMIN_PASSWORD
+      ) {
         callback(null, true);
         return;
       }
 
-      const actualUsername = String(username || "").trim();
-      const actualPassword = password ? password.toString() : "";
-      const isAuthorized = actualUsername === expectedUsername && actualPassword === expectedPassword;
-
-      if (!isAuthorized) {
-        this.pushSystemLog(`[服务端] 客户端认证失败: ${client?.id || "unknown"}`);
+      if (actualUsername !== MQTT_SERVER_DEVICE_USERNAME) {
+        this.pushSystemLog(`[服务端] 认证失败，用户名不正确: ${clientId || "unknown"}`);
+        callback(null, false);
+        return;
       }
 
+      if (!actualPassword) {
+        this.pushSystemLog(`[服务端] 认证失败，未提供密码: ${clientId || "unknown"}`);
+        callback(null, false);
+        return;
+      }
+
+      if (!clientId) {
+        this.pushSystemLog("[服务端] 认证失败，未提供客户端 ID");
+        callback(null, false);
+        return;
+      }
+
+      const expectedPassword = createMqttDevicePassword(clientId);
+      const isAuthorized = timingSafeStringEqual(actualPassword, expectedPassword);
+      this.pushSystemLog(
+        isAuthorized
+          ? `[服务端] 设备认证成功: ${clientId}`
+          : `[服务端] 认证失败，动态密码不匹配: ${clientId}`
+      );
       callback(null, isAuthorized);
     };
 
@@ -841,8 +868,7 @@ class MqttService {
     this.brokerSockets = brokerSockets;
     this.isServerRunning = true;
     this.emitState();
-    const authEnabled = this.isMqttServerAuthEnabled();
-    this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}${authEnabled ? "，已启用用户名密码认证" : ""}`);
+    this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}，已启用固定账号和设备动态密码认证`);
     return this.getState();
   }
 
@@ -2847,6 +2873,30 @@ function normalizeMacAddress(mac) {
   }
 
   return value.replaceAll("-", ":").toUpperCase();
+}
+
+// Aedes 传入的用户名和密码可能是 Buffer，统一按 MQTTnet 使用的 UTF-8 文本解析。
+function bufferToUtf8(value) {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  return Buffer.isBuffer(value) ? value.toString("utf8") : String(value);
+}
+
+// 与 C# Sha1Util.HmacSHA1Encrypt 保持一致：HMAC-SHA1 结果使用 Base64 编码。
+function createMqttDevicePassword(clientId) {
+  return crypto
+    .createHmac("sha1", MQTT_SERVER_DEVICE_PASSWORD_KEY)
+    .update(String(clientId), "utf8")
+    .digest("base64");
+}
+
+// 密码比较使用固定时间比较，避免直接字符串比较带来的时序信息泄露。
+function timingSafeStringEqual(actual, expected) {
+  const actualBuffer = Buffer.from(String(actual), "utf8");
+  const expectedBuffer = Buffer.from(String(expected), "utf8");
+  return actualBuffer.length === expectedBuffer.length
+    && crypto.timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
 function parsePowerShellJson(stdout) {

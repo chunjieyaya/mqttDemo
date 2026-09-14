@@ -35,6 +35,7 @@ const DEFAULT_CONFIG = {
   udpClientIpRange: "",
   udpClientLocalPort: 0,
   udpServerListenPort: 9000,
+  broadcastListenPort: 9000,
   websocketUrl: "ws://localhost:8080",
   websocketServerListenPort: 8081,
   websocketMessageType: 1,
@@ -43,6 +44,7 @@ const DEFAULT_CONFIG = {
 };
 
 const MAX_PUBLISH_HISTORY = 100;
+const MAX_HTTP_HISTORY = 100;
 const MAX_LAN_SCAN_HOSTS = 512;
 const LAN_SCAN_CONCURRENCY = 48;
 const NETWORK_BATCH_SEND_CONCURRENCY = 32;
@@ -75,6 +77,8 @@ class MqttService {
     this.udpClientReady = false;
     this.udpServer = null;
     this.isUdpServerRunning = false;
+    this.broadcastListener = null;
+    this.isBroadcastListenerRunning = false;
     this.webSocketClient = null;
     this.webSocketConnected = false;
     this.isWebSocketManualDisconnect = false;
@@ -83,6 +87,7 @@ class MqttService {
     this.isWebSocketServerRunning = false;
     this.config = { ...DEFAULT_CONFIG };
     this.publishHistory = [];
+    this.httpHistory = [];
     this.favorites = [];
     this.lanScanState = {
       ipRange: "",
@@ -107,6 +112,10 @@ class MqttService {
       this.config = {
         ...DEFAULT_CONFIG,
         ...parsed,
+        serverUsername: String(parsed.serverUsername ?? "").trim(),
+        serverPassword: String(parsed.serverPassword ?? "").trim(),
+        username: String(parsed.username ?? "").trim(),
+        password: String(parsed.password ?? ""),
         subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
       };
     } catch (error) {
@@ -138,6 +147,19 @@ class MqttService {
     }
   }
 
+  // 读取 HTTP 请求历史，供 HTTP 工具重启后继续复用。
+  async loadHttpHistory() {
+    try {
+      const content = await fsPromises.readFile(this.getHttpHistoryPath(), "utf8");
+      this.httpHistory = this.normalizeHttpHistory(JSON.parse(content));
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        this.pushSystemLog(`加载 HTTP 历史失败: ${error.message}`);
+      }
+      this.httpHistory = [];
+    }
+  }
+
   // 读取上次局域网扫描结果，用于界面展示和新设备标记。
   async loadLanScanHistory() {
     try {
@@ -164,6 +186,12 @@ class MqttService {
   async savePublishHistory() {
     const payload = JSON.stringify(this.publishHistory.slice(0, MAX_PUBLISH_HISTORY), null, 2);
     await fsPromises.writeFile(this.getPublishHistoryPath(), payload, "utf8");
+  }
+
+  async saveHttpHistory(history = this.httpHistory) {
+    this.httpHistory = this.normalizeHttpHistory(history);
+    await fsPromises.writeFile(this.getHttpHistoryPath(), JSON.stringify(this.httpHistory, null, 2), "utf8");
+    return [...this.httpHistory];
   }
 
   // 保存局域网扫描缓存，供下次启动后继续展示。
@@ -212,6 +240,27 @@ class MqttService {
       .slice(0, MAX_PUBLISH_HISTORY);
   }
 
+  normalizeHttpHistory(history) {
+    if (!Array.isArray(history)) {
+      return [];
+    }
+
+    return history
+      .filter((item) => item && typeof item === "object" && item.url)
+      .map((item) => ({
+        id: String(item.id || `${item.time || Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
+        time: item.time || new Date().toISOString(),
+        method: String(item.method || "GET").toUpperCase(),
+        url: String(item.url || ""),
+        params: normalizePlainRecord(item.params),
+        headers: normalizePlainRecord(item.headers),
+        body: String(item.body ?? ""),
+        statusCode: Number(item.statusCode) || 0,
+        statusMessage: String(item.statusMessage || ""),
+      }))
+      .slice(0, MAX_HTTP_HISTORY);
+  }
+
   // 合并并校验局部配置更新，然后持久化并通知前端刷新。
   async updateConfig(partialConfig) {
     this.config = {
@@ -228,6 +277,9 @@ class MqttService {
       udpClientIpRange: String(partialConfig.udpClientIpRange ?? this.config.udpClientIpRange ?? "").trim(),
       udpClientLocalPort: Number(partialConfig.udpClientLocalPort ?? this.config.udpClientLocalPort) || 0,
       udpServerListenPort: Number(partialConfig.udpServerListenPort ?? this.config.udpServerListenPort) || 9000,
+      broadcastListenPort: Number(partialConfig.broadcastListenPort ?? this.config.broadcastListenPort) || 9000,
+      serverUsername: String(partialConfig.serverUsername ?? this.config.serverUsername ?? "").trim(),
+      serverPassword: String(partialConfig.serverPassword ?? this.config.serverPassword ?? "").trim(),
       websocketUrl: String(partialConfig.websocketUrl ?? this.config.websocketUrl ?? "").trim(),
       websocketServerListenPort: Number(partialConfig.websocketServerListenPort ?? this.config.websocketServerListenPort) || 8081,
       websocketMessageType: normalizeMessageType(partialConfig.websocketMessageType ?? this.config.websocketMessageType, 1),
@@ -259,6 +311,10 @@ class MqttService {
     return path.join(path.dirname(this.getConfigPath()), "mqttpublishhistory.json");
   }
 
+  getHttpHistoryPath() {
+    return path.join(path.dirname(this.getConfigPath()), "httprequesthistory.json");
+  }
+
   // 获取局域网扫描历史文件路径。
   getLanScanHistoryPath() {
     return path.join(path.dirname(this.getConfigPath()), LAN_SCAN_CACHE_FILE);
@@ -286,11 +342,14 @@ class MqttService {
       tcpServerClients: this.getTcpServerClientSnapshots(),
       udpClientReady: this.udpClientReady,
       isUdpServerRunning: this.isUdpServerRunning,
+      isBroadcastListenerRunning: this.isBroadcastListenerRunning,
+      isMqttServerAuthEnabled: this.isMqttServerAuthEnabled(),
       webSocketConnected: this.webSocketConnected,
       isWebSocketServerRunning: this.isWebSocketServerRunning,
       webSocketServerClientCount: this.webSocketServerClients.size,
       webSocketServerClients: this.getWebSocketServerClientSnapshots(),
       publishHistory: [...this.publishHistory],
+      httpHistory: [...this.httpHistory],
       favorites: [...this.favorites],
       lanScan: {
         ...this.lanScanState,
@@ -373,6 +432,14 @@ class MqttService {
   // 向渲染进程广播最新状态。
   emitState() {
     this.sendToRenderer("mqtt:state", this.getState());
+  }
+
+  // 认证开关只由服务端账号密码决定；两者为空时必须允许匿名连接。
+  isMqttServerAuthEnabled() {
+    return Boolean(
+      String(this.config.serverUsername || "").trim()
+      || String(this.config.serverPassword || "").trim()
+    );
   }
 
   // 安全地向渲染进程发送 IPC 消息，窗口不存在时直接忽略。
@@ -663,7 +730,7 @@ class MqttService {
     await this.updateConfig({
       serverListenPort: listenPort,
       serverUsername: String(serverConfig?.serverUsername ?? this.config.serverUsername ?? "").trim(),
-      serverPassword: String(serverConfig?.serverPassword ?? this.config.serverPassword ?? ""),
+      serverPassword: String(serverConfig?.serverPassword ?? this.config.serverPassword ?? "").trim(),
     });
 
     if (this.isServerRunning) {
@@ -684,8 +751,8 @@ class MqttService {
 
     broker.authenticate = (client, username, password, callback) => {
       const expectedUsername = String(this.config.serverUsername || "").trim();
-      const expectedPassword = String(this.config.serverPassword || "");
-      const authEnabled = Boolean(expectedUsername || expectedPassword);
+      const expectedPassword = String(this.config.serverPassword || "").trim();
+      const authEnabled = this.isMqttServerAuthEnabled();
 
       // 服务端用户名/密码都留空时兼容原行为：允许匿名 MQTT 客户端连接。
       if (!authEnabled) {
@@ -773,7 +840,8 @@ class MqttService {
     this.brokerSockets = brokerSockets;
     this.isServerRunning = true;
     this.emitState();
-    this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}${this.config.serverUsername || this.config.serverPassword ? "，已启用用户名密码认证" : ""}`);
+    const authEnabled = this.isMqttServerAuthEnabled();
+    this.pushSystemLog(`[服务端] 已启动，监听端口: ${listenPort}${authEnabled ? "，已启用用户名密码认证" : ""}`);
     return this.getState();
   }
 
@@ -1258,6 +1326,75 @@ class MqttService {
     } finally {
       await closeUdpSocket(socket);
     }
+  }
+
+  // 独立监听 UDP 广播端口，不能复用发送广播时的临时 socket，否则发送完成后监听也会立即失效。
+  async startBroadcastListener(config) {
+    const listenPort = Number(config?.port ?? this.config.broadcastListenPort) || 9000;
+    if (!Number.isInteger(listenPort) || listenPort < 1 || listenPort > 65535) {
+      throw new Error("广播监听端口必须是 1-65535");
+    }
+
+    if (this.isBroadcastListenerRunning) {
+      if (Number(this.config.broadcastListenPort) === listenPort) {
+        return this.getState();
+      }
+      await this.stopBroadcastListener();
+    }
+
+    await this.updateConfig({ broadcastListenPort: listenPort });
+    const socket = dgram.createSocket("udp4");
+    this.broadcastListener = socket;
+    this.isBroadcastListenerRunning = false;
+
+    socket.on("message", (message, rinfo) => {
+      this.pushLog({
+        topic: "UDP 广播监听",
+        message: formatReceivedBroadcastPayload(message),
+        isSent: false,
+        clientId: `${rinfo.address}:${rinfo.port}`,
+        clientIp: normalizeIpAddress(rinfo.address),
+      });
+    });
+
+    socket.on("error", (error) => {
+      this.pushSystemLog(`[UDP 广播监听] 运行异常: ${error.message}`);
+    });
+
+    socket.on("close", () => {
+      if (this.broadcastListener === socket) {
+        this.broadcastListener = null;
+      }
+      this.isBroadcastListenerRunning = false;
+      this.emitState();
+    });
+
+    try {
+      await bindUdpSocket(socket, listenPort);
+    } catch (error) {
+      await closeUdpSocket(socket);
+      throw new Error(`广播监听启动失败：${error.message}`);
+    }
+
+    this.isBroadcastListenerRunning = true;
+    this.emitState();
+    this.pushSystemLog(`[UDP 广播监听] 已启动，监听端口: ${listenPort}`);
+    return this.getState();
+  }
+
+  // 停止广播监听并释放端口，避免下次启动时出现地址占用。
+  async stopBroadcastListener() {
+    const socket = this.broadcastListener;
+    this.broadcastListener = null;
+    this.isBroadcastListenerRunning = false;
+    this.emitState();
+
+    if (socket) {
+      await closeUdpSocket(socket);
+      this.pushSystemLog("[UDP 广播监听] 已停止");
+    }
+
+    return this.getState();
   }
 
   // 在主进程发起 HTTP 请求，绕过渲染进程 file:// 页面可能遇到的跨域限制。
@@ -1955,6 +2092,16 @@ function normalizeWebSocketData(data) {
   return Buffer.from(String(data ?? ""), "utf8");
 }
 
+function normalizePlainRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).map(([key, itemValue]) => [String(key), String(itemValue ?? "")])
+  );
+}
+
 // 发送原始 WebSocket 数据，并把回调结果封装成 Promise。
 function sendWebSocketRaw(socket, payload) {
   return new Promise((resolve, reject) => {
@@ -2048,6 +2195,48 @@ function formatReceivedPayload(buffer) {
   }
 
   return buffer.toString("utf8");
+}
+
+// 广播数据没有发送端类型标记，因此同时展示可读文本、JSON、十六进制和十进制字节，避免二进制内容被误判。
+function formatReceivedBroadcastPayload(buffer) {
+  if (!Buffer.isBuffer(buffer)) {
+    return String(buffer ?? "");
+  }
+
+  const text = buffer.toString("utf8");
+  const trimmed = text.trim();
+  const isPrintableText = !text.includes("\uFFFD")
+    && [...text].every((character) => character === "\r" || character === "\n" || character === "\t" || character >= " ");
+  const hex = buffer.toString("hex").replace(/(..)/g, "$1 ").trim();
+  const decimal = [...buffer].join(", ");
+  let jsonText = "";
+
+  if (isPrintableText && trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed !== null && (typeof parsed === "object" || typeof parsed === "string" || typeof parsed === "number" || typeof parsed === "boolean")) {
+        jsonText = JSON.stringify(parsed, null, 2);
+      }
+    } catch {
+      // 普通文本不是 JSON 时继续展示原文。
+    }
+  }
+
+  const lines = [
+    `自动识别：${jsonText ? "JSON" : isPrintableText ? "UTF-8 普通文本" : "二进制/十六进制"}`,
+    `字节长度：${buffer.length}`,
+    `十六进制：${hex || "（空数据）"}`,
+    `十进制字节：[${decimal}]`,
+  ];
+
+  if (isPrintableText) {
+    lines.push(`普通文本：${text || "（空文本）"}`);
+  }
+  if (jsonText) {
+    lines.push(`JSON 解析：\n${jsonText}`);
+  }
+
+  return lines.join("\n");
 }
 
 // 根据 TCP socket 的远端地址和端口生成客户端 ID。
@@ -3414,8 +3603,20 @@ function registerIpcHandlers() {
     return mqttService.sendBroadcast(payload);
   });
 
+  ipcMain.handle("udp:start-broadcast-listener", async (_event, payload) => {
+    return mqttService.startBroadcastListener(payload);
+  });
+
+  ipcMain.handle("udp:stop-broadcast-listener", async () => {
+    return mqttService.stopBroadcastListener();
+  });
+
   ipcMain.handle("http:send-request", async (_event, payload) => {
     return mqttService.sendHttpRequest(payload);
+  });
+
+  ipcMain.handle("http:save-history", async (_event, history) => {
+    return mqttService.saveHttpHistory(history);
   });
 
   ipcMain.handle("udp:start-server", async (_event, payload) => {
@@ -3492,6 +3693,7 @@ if (!gotTheLock) {
   app.whenReady().then(async () => {
     await mqttService.loadConfig();
     await mqttService.loadPublishHistory();
+    await mqttService.loadHttpHistory();
     await mqttService.loadLanScanHistory();
     await mqttService.loadFavorites();
     registerIpcHandlers();
@@ -3513,6 +3715,11 @@ if (!gotTheLock) {
 }
 
 app.on("before-quit", () => {
+  if (mqttService.broadcastListener) {
+    mqttService.broadcastListener.close();
+    mqttService.broadcastListener = null;
+    mqttService.isBroadcastListenerRunning = false;
+  }
   if (appTray) {
     appTray.destroy();
     appTray = null;

@@ -202,6 +202,7 @@ const GIT_SCENARIOS = [
 const state = {
   isConnected: false,
   isServerRunning: false,
+  isMqttServerAuthEnabled: false,
   serverClientCount: 0,
   serverClients: [],
   isServerClientPanelOpen: false,
@@ -212,6 +213,7 @@ const state = {
   logs: [],
   pendingLogs: [],
   networkLogs: [],
+  broadcastLogs: [],
   websocketLogs: [],
   isLogPaused: false,
   publishHistory: [],
@@ -228,6 +230,7 @@ const state = {
   gitTab: "commands",
   gitSearchText: "",
   httpTab: "params",
+  httpHistory: [],
   networkTab: "history",
   networkFavoritesSearch: "",
   editingNetworkLogNoteIndex: null,
@@ -406,6 +409,12 @@ const elements = {
   broadcastMessageTypeSelect: document.querySelector("#broadcast-message-type-select"),
   broadcastMessageInput: document.querySelector("#broadcast-message-input"),
   broadcastSendButton: document.querySelector("#broadcast-send-button"),
+  broadcastListenPortInput: document.querySelector("#broadcast-listen-port-input"),
+  broadcastListenerToggleButton: document.querySelector("#broadcast-listener-toggle-button"),
+  broadcastListenerBadge: document.querySelector("#broadcast-listener-badge"),
+  broadcastClearLogsButton: document.querySelector("#broadcast-clear-logs-button"),
+  broadcastLogCount: document.querySelector("#broadcast-log-count"),
+  broadcastLogList: document.querySelector("#broadcast-log-list"),
   httpMethodSelect: document.querySelector("#http-method-select"),
   httpUrlInput: document.querySelector("#http-url-input"),
   httpSendButton: document.querySelector("#http-send-button"),
@@ -413,6 +422,8 @@ const elements = {
   httpParamsPanel: document.querySelector("#http-params-panel"),
   httpHeadersPanel: document.querySelector("#http-headers-panel"),
   httpBodyPanel: document.querySelector("#http-body-panel"),
+  httpHistoryPanel: document.querySelector("#http-history-panel"),
+  httpHistoryList: document.querySelector("#http-history-list"),
   httpAddParamButton: document.querySelector("#http-add-param-button"),
   httpAddHeaderButton: document.querySelector("#http-add-header-button"),
   httpParamsList: document.querySelector("#http-params-list"),
@@ -685,6 +696,11 @@ function bindEvents() {
   elements.networkFormatButton.addEventListener("click", handleNetworkFormat);
   elements.broadcastPresetSelect.addEventListener("change", handleBroadcastPresetChange);
   elements.broadcastSendButton.addEventListener("click", handleBroadcastSend);
+  elements.broadcastListenerToggleButton.addEventListener("click", handleBroadcastListenerToggle);
+  elements.broadcastClearLogsButton.addEventListener("click", () => {
+    state.broadcastLogs = [];
+    renderBroadcastLogs();
+  });
   elements.broadcastMessageInput.addEventListener("keydown", (event) => {
     if (event.ctrlKey && event.key === "Enter") {
       event.preventDefault();
@@ -697,6 +713,7 @@ function bindEvents() {
       renderHttpTabs(state.httpTab);
     });
   });
+  elements.httpHistoryList.addEventListener("click", handleHttpHistoryClick);
   elements.httpAddParamButton.addEventListener("click", () => addHttpKeyValueRow(elements.httpParamsList));
   elements.httpAddHeaderButton.addEventListener("click", () => addHttpKeyValueRow(elements.httpHeadersList));
   elements.httpSendButton.addEventListener("click", handleHttpSend);
@@ -1027,6 +1044,12 @@ async function bootstrap() {
       return;
     }
 
+    if (isBroadcastLog(payload)) {
+      state.broadcastLogs.unshift(payload);
+      renderBroadcastLogs();
+      return;
+    }
+
     if (state.isLogPaused) {
       state.pendingLogs.push(payload);
       return;
@@ -1060,6 +1083,7 @@ async function bootstrap() {
 function applyState(nextState) {
   state.isConnected = Boolean(nextState.isConnected);
   state.isServerRunning = Boolean(nextState.isServerRunning);
+  state.isMqttServerAuthEnabled = Boolean(nextState.isMqttServerAuthEnabled);
   state.serverClients = Array.isArray(nextState.serverClients) ? nextState.serverClients : [];
   state.serverClientCount = Number(nextState.serverClientCount ?? state.serverClients.length) || 0;
   state.tcpClientConnected = Boolean(nextState.tcpClientConnected);
@@ -1067,7 +1091,9 @@ function applyState(nextState) {
   state.tcpServerClients = Array.isArray(nextState.tcpServerClients) ? nextState.tcpServerClients : [];
   state.udpClientReady = Boolean(nextState.udpClientReady);
   state.isUdpServerRunning = Boolean(nextState.isUdpServerRunning);
+  state.isBroadcastListenerRunning = Boolean(nextState.isBroadcastListenerRunning);
   state.publishHistory = Array.isArray(nextState.publishHistory) ? nextState.publishHistory : [];
+  state.httpHistory = Array.isArray(nextState.httpHistory) ? nextState.httpHistory : [];
   state.favorites = Array.isArray(nextState.favorites) ? nextState.favorites : [];
   state.webSocketConnected = Boolean(nextState.webSocketConnected);
   state.isWebSocketServerRunning = Boolean(nextState.isWebSocketServerRunning);
@@ -1104,6 +1130,7 @@ function applyState(nextState) {
   elements.udpClientPortInput.value = String(nextState.config?.udpClientPort || 9000);
   elements.udpClientLocalPortInput.value = nextState.config?.udpClientLocalPort ? String(nextState.config.udpClientLocalPort) : "";
   elements.udpServerPortInput.value = String(nextState.config?.udpServerListenPort || 9000);
+  elements.broadcastListenPortInput.value = String(nextState.config?.broadcastListenPort || 9000);
   elements.websocketUrlInput.value = nextState.config?.websocketUrl || "ws://localhost:8080";
   elements.websocketServerPortInput.value = String(nextState.config?.websocketServerListenPort || 8081);
   elements.websocketMessageTypeSelect.value = String(nextState.config?.websocketMessageType ?? 1);
@@ -1123,6 +1150,8 @@ function renderAll() {
   renderLogs();
   renderGitTool();
   renderBroadcastPreset();
+  renderBroadcastListenerState();
+  renderBroadcastLogs();
   renderHttpTool();
   renderNetworkState();
   renderNetworkClientTargetModes();
@@ -1153,7 +1182,7 @@ function renderConnectionState() {
   elements.serverToggleButton.textContent = state.isServerRunning ? "停止服务器" : "启动服务器";
   elements.serverToggleButton.className = state.isServerRunning ? "ghost-button" : "secondary-button";
   elements.serverStatusText.textContent = state.isServerRunning
-    ? `服务端已启动：${state.localIp}:${elements.serverListenPortInput.value || "1883"}${isServerAuthEnabled() ? "，已启用认证" : ""}`
+    ? `服务端已启动：${state.localIp}:${elements.serverListenPortInput.value || "1883"}${state.isMqttServerAuthEnabled ? "，已启用认证" : ""}`
     : "服务端未启动";
   elements.serverClientCountButton.textContent = `当前客户端连接数：${state.serverClientCount}`;
   elements.serverClientCountButton.disabled = !state.isServerRunning;
@@ -1591,8 +1620,67 @@ async function handleBroadcastSend() {
   }
 }
 
+async function handleBroadcastListenerToggle() {
+  const isRunning = Boolean(state.isBroadcastListenerRunning);
+  try {
+    elements.broadcastListenerToggleButton.disabled = true;
+    if (isRunning) {
+      await window.mqttApi.stopBroadcastListener();
+      showToast("广播监听已停止");
+      return;
+    }
+
+    const port = Number(elements.broadcastListenPortInput.value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      showToast("广播监听端口必须是 1-65535", true);
+      elements.broadcastListenPortInput.focus();
+      return;
+    }
+
+    await window.mqttApi.startBroadcastListener({ port });
+    showToast(`广播监听已启动：${port}`);
+  } catch (error) {
+    showToast(error.message || "广播监听操作失败", true);
+  } finally {
+    elements.broadcastListenerToggleButton.disabled = false;
+  }
+}
+
+function renderBroadcastListenerState() {
+  const isRunning = Boolean(state.isBroadcastListenerRunning);
+  setStatusBadge(elements.broadcastListenerBadge, isRunning, isRunning ? "监听中" : "未监听");
+  elements.broadcastListenerToggleButton.textContent = isRunning ? "停止监听" : "开始监听";
+  elements.broadcastListenerToggleButton.className = isRunning ? "ghost-button" : "secondary-button";
+  elements.broadcastListenPortInput.disabled = isRunning;
+}
+
+function renderBroadcastLogs() {
+  elements.broadcastLogCount.textContent = String(state.broadcastLogs.length);
+  if (!state.broadcastLogs.length) {
+    elements.broadcastLogList.innerHTML = '<div class="log-empty">暂无广播记录</div>';
+    return;
+  }
+
+  elements.broadcastLogList.innerHTML = state.broadcastLogs.map((item) => {
+    const timeText = new Date(item.time).toLocaleTimeString("zh-CN", { hour12: false });
+    const isSent = Boolean(item.isSent);
+    return `
+      <article class="log-item${isSent ? " sent" : ""}">
+        <div class="log-meta">
+          <span>[${timeText}] [${isSent ? "发送" : "接收"}] [${escapeHtml(item.topic)}] [来源: ${escapeHtml(item.clientId || "未知")} ]</span>
+          <span>${isSent ? getMessageTypeName(item.messageType) : "自动解析"}</span>
+        </div>
+        <div class="log-body">
+          <pre class="log-message">${escapeHtml(item.message ?? "")}</pre>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
 function renderHttpTool() {
   renderHttpTabs(state.httpTab);
+  renderHttpHistory();
   if (!elements.httpParamsList.children.length) {
     addHttpKeyValueRow(elements.httpParamsList);
   }
@@ -1602,13 +1690,106 @@ function renderHttpTool() {
 }
 
 function renderHttpTabs(tabName) {
-  const activeTab = ["params", "headers", "body"].includes(tabName) ? tabName : "params";
+  const activeTab = ["params", "headers", "body", "history"].includes(tabName) ? tabName : "params";
   elements.httpRequestTabs.querySelectorAll("[data-http-tab]").forEach((button) => {
     button.classList.toggle("active", button.dataset.httpTab === activeTab);
   });
   elements.httpParamsPanel.classList.toggle("active", activeTab === "params");
   elements.httpHeadersPanel.classList.toggle("active", activeTab === "headers");
   elements.httpBodyPanel.classList.toggle("active", activeTab === "body");
+  elements.httpHistoryPanel.classList.toggle("active", activeTab === "history");
+}
+
+function renderHttpHistory() {
+  if (!state.httpHistory.length) {
+    elements.httpHistoryList.innerHTML = '<div class="log-empty">暂无历史请求</div>';
+    return;
+  }
+
+  elements.httpHistoryList.innerHTML = state.httpHistory.map((item, index) => {
+    const timeText = formatDateTime(item.time);
+    const statusText = item.statusCode ? `${item.statusCode} ${item.statusMessage || ""}`.trim() : "未记录响应";
+    return `
+      <article class="http-history-item">
+        <div class="http-history-content">
+          <div class="http-history-meta">
+            <strong class="http-history-method">${escapeHtml(item.method)}</strong>
+            <span>${escapeHtml(statusText)} · ${escapeHtml(timeText)}</span>
+          </div>
+          <code class="http-history-url">${escapeHtml(item.url)}</code>
+        </div>
+        <div class="http-history-actions">
+          <button type="button" class="secondary-button" data-http-history-load="${index}">载入编辑</button>
+          <button type="button" class="ghost-button" data-http-history-delete="${index}">删除</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+async function handleHttpHistoryClick(event) {
+  const loadButton = event.target.closest("[data-http-history-load]");
+  if (loadButton) {
+    loadHttpHistoryItem(Number(loadButton.dataset.httpHistoryLoad));
+    return;
+  }
+
+  const deleteButton = event.target.closest("[data-http-history-delete]");
+  if (!deleteButton) {
+    return;
+  }
+
+  const historyIndex = Number(deleteButton.dataset.httpHistoryDelete);
+  if (!state.httpHistory[historyIndex]) {
+    return;
+  }
+
+  state.httpHistory.splice(historyIndex, 1);
+  try {
+    state.httpHistory = await window.mqttApi.saveHttpHistory(state.httpHistory);
+    renderHttpHistory();
+    showToast("历史请求已删除");
+  } catch (error) {
+    showToast(error.message || "删除历史请求失败", true);
+  }
+}
+
+function loadHttpHistoryItem(historyIndex) {
+  const item = state.httpHistory[historyIndex];
+  if (!item) {
+    showToast("历史请求已变化，请重新选择", true);
+    return;
+  }
+
+  elements.httpMethodSelect.value = item.method || "GET";
+  elements.httpUrlInput.value = item.url || "";
+  let historyParams = item.params || {};
+  if (!Object.keys(historyParams).length) {
+    try {
+      historyParams = Object.fromEntries(new URL(item.url || "").searchParams.entries());
+    } catch {
+      historyParams = {};
+    }
+  }
+  elements.httpParamsList.innerHTML = "";
+  Object.entries(historyParams).forEach(([key, value]) => {
+    addHttpKeyValueRow(elements.httpParamsList, key, value);
+  });
+  if (!elements.httpParamsList.children.length) {
+    addHttpKeyValueRow(elements.httpParamsList);
+  }
+  elements.httpHeadersList.innerHTML = "";
+  Object.entries(item.headers || {}).forEach(([key, value]) => {
+    addHttpKeyValueRow(elements.httpHeadersList, key, value);
+  });
+  if (!elements.httpHeadersList.children.length) {
+    addHttpKeyValueRow(elements.httpHeadersList);
+  }
+  elements.httpBodyInput.value = item.body || "";
+  state.httpTab = "params";
+  renderHttpTabs("params");
+  elements.httpUrlInput.focus();
+  showToast("历史请求已载入，可编辑后再次发送");
 }
 
 function addHttpKeyValueRow(container, key = "", value = "") {
@@ -1702,6 +1883,19 @@ async function handleHttpSend() {
     elements.httpResponseMeta.textContent = `${response.durationMs} ms`;
     elements.httpResponseHeaders.textContent = JSON.stringify(response.headers || {}, null, 2);
     elements.httpResponseBody.textContent = formatHttpResponseBody(response.body);
+
+    const historyItem = {
+      time: new Date().toISOString(),
+      method,
+      url: url.toString(),
+      params,
+      headers,
+      body,
+      statusCode: response.statusCode,
+      statusMessage: response.statusMessage,
+    };
+    state.httpHistory = await window.mqttApi.saveHttpHistory([historyItem, ...state.httpHistory]);
+    renderHttpHistory();
   } catch (error) {
     elements.httpResponseStatus.textContent = "请求失败";
     elements.httpResponseStatus.className = "status-badge disconnected";
@@ -3703,7 +3897,7 @@ async function handleServerToggle() {
     await window.mqttApi.startServer({
       serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
       serverUsername: elements.serverUsernameInput.value.trim(),
-      serverPassword: elements.serverPasswordInput.value,
+      serverPassword: elements.serverPasswordInput.value.trim(),
     });
     showToast("MQTT 服务器已启动");
   } catch (error) {
@@ -4232,7 +4426,7 @@ function getConnectionPayload() {
     port: Number(elements.portInput.value) || 1883,
     serverListenPort: Number(elements.serverListenPortInput.value) || 1883,
     serverUsername: elements.serverUsernameInput.value.trim(),
-    serverPassword: elements.serverPasswordInput.value,
+    serverPassword: elements.serverPasswordInput.value.trim(),
     username: elements.usernameInput.value.trim(),
     password: elements.passwordInput.value,
     clientId: elements.clientIdInput.value.trim() || createDefaultClientId(),
@@ -4264,7 +4458,10 @@ function getWebSocketClientUrlForConfig() {
 }
 
 function isServerAuthEnabled() {
-  return Boolean(elements.serverUsernameInput.value.trim() || elements.serverPasswordInput.value);
+  return Boolean(
+    elements.serverUsernameInput.value.trim()
+    || elements.serverPasswordInput.value.trim()
+  );
 }
 
 function scheduleConfigSync() {
@@ -4304,6 +4501,10 @@ function getOptionalPortValue(input) {
 function isNetworkLog(item) {
   return ["TCP 客户端", "TCP 服务端", "UDP 客户端", "UDP 服务端", "TCP/UDP 系统", "TCP/UDP Ping"].includes(String(item?.topic || ""))
     || (item?.topic === "系统" && /^\[(TCP|UDP) /.test(String(item?.message || "")));
+}
+
+function isBroadcastLog(item) {
+  return ["UDP 广播", "UDP 广播监听"].includes(String(item?.topic || ""));
 }
 
 function normalizeNetworkLog(item) {

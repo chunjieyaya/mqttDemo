@@ -379,6 +379,30 @@
             <button id="broadcast-send-button" class="primary-button" type="button">发送广播</button>
             <p class="muted-text">每次发送都会创建一个 UDP 广播数据包，不要求先打开 UDP 客户端。</p>
           </div>
+
+          <section class="broadcast-listener-section">
+            <div class="panel-title-row">
+              <div>
+                <h3>广播监听</h3>
+                <p class="muted-text">监听指定端口，收到的数据会自动识别文本、JSON、十六进制和十进制字节。</p>
+              </div>
+              <span id="broadcast-listener-badge" class="status-badge disconnected">未监听</span>
+            </div>
+
+            <div class="grid-two">
+              <label class="field">
+                <span>监听端口</span>
+                <input id="broadcast-listen-port-input" type="number" value="9000" min="1" max="65535" placeholder="1-65535" />
+              </label>
+              <div class="action-row broadcast-listener-actions">
+                <button id="broadcast-listener-toggle-button" class="secondary-button" type="button">开始监听</button>
+                <button id="broadcast-clear-logs-button" class="ghost-button" type="button">清空记录</button>
+                <span id="broadcast-log-count" class="panel-metric">0</span>
+              </div>
+            </div>
+
+            <div id="broadcast-log-list" class="log-list broadcast-log-list"></div>
+          </section>
         </section>
       </div>
       <!-- HTTP 请求工具 -->
@@ -407,6 +431,11 @@
             <button type="button" class="http-request-tab active" data-http-tab="params">Params</button>
             <button type="button" class="http-request-tab" data-http-tab="headers">Headers</button>
             <button type="button" class="http-request-tab" data-http-tab="body">Body</button>
+            <button type="button" class="http-request-tab" data-http-tab="history">历史请求</button>
+          </div>
+
+          <div id="http-history-panel" class="http-request-tab-panel">
+            <div id="http-history-list" class="http-history-list"></div>
           </div>
 
           <div id="http-params-panel" class="http-request-tab-panel active">

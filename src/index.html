@@ -144,8 +144,8 @@
                   </label>
 
                   <label class="field">
-                    <span>本机 IP</span>
-                    <input id="server-local-ip-input" type="text" />
+                    <span>连接 IP</span>
+                    <select id="server-local-ip-input" aria-label="选择 MQTT 服务端连接 IP"></select>
                   </label>
                 </div>
 
@@ -161,7 +161,7 @@
                   </label>
                 </div>
 
-                <p class="muted-text server-hint">启动后可使用本机 IP 和监听端口作为 MQTT Broker 地址；填写用户名或密码后会启用认证。</p>
+                <p class="muted-text server-hint">服务端会监听所有网卡；请选择其他设备实际可访问的连接 IP，并与监听端口组成 MQTT Broker 地址。IP 变化后请重新查看并使用新的地址。</p>
 
                 <div class="action-row">
                   <div class="stacked-action">

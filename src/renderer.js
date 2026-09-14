@@ -208,6 +208,7 @@ const state = {
   isServerClientPanelOpen: false,
   selectedServerClientId: "",
   localIp: "未找到",
+  localIps: [],
   configPath: "",
   subscriptions: [],
   logs: [],
@@ -554,6 +555,8 @@ function bindEvents() {
   elements.toolNav.addEventListener("click", handleToolNavClick);
   elements.connectButton.addEventListener("click", handleConnectToggle);
   elements.serverToggleButton.addEventListener("click", handleServerToggle);
+  // 此下拉框只用于选择展示给客户端的连接地址；Broker 实际仍监听所有网卡。
+  elements.serverLocalIpInput.addEventListener("change", renderConnectionState);
   elements.serverClientCountButton.addEventListener("click", () => {
     state.isServerClientPanelOpen = !state.isServerClientPanelOpen;
     renderServerClients();
@@ -1106,6 +1109,7 @@ function applyState(nextState) {
     state.selectedServerClientId = "";
   }
   state.localIp = nextState.localIp || "未找到";
+  state.localIps = Array.isArray(nextState.localIps) ? nextState.localIps : [];
   state.configPath = nextState.configPath || "";
   state.subscriptions = [...(nextState.config?.subscriptions || [])];
   applyLanScanPayload(nextState.lanScan || {});
@@ -1176,13 +1180,22 @@ function renderActiveTool() {
 
 function renderConnectionState() {
   elements.localIpInput.value = state.localIp;
-  elements.serverLocalIpInput.value = state.localIp;
+  const previousServerIp = elements.serverLocalIpInput.value;
+  elements.serverLocalIpInput.innerHTML = state.localIps.length
+    ? state.localIps.map((entry) => {
+      const details = [entry.interfaceName, entry.mac].filter(Boolean).map(escapeHtml).join(" / ");
+      return `<option value="${escapeHtml(entry.address)}">${escapeHtml(entry.address)}${details ? `（${details}）` : ""}</option>`;
+    }).join("")
+    : '<option value="">未找到可用 IPv4</option>';
+  elements.serverLocalIpInput.value = state.localIps.some((entry) => entry.address === previousServerIp)
+    ? previousServerIp
+    : state.localIps[0]?.address || "";
   elements.configPath.textContent = state.configPath ? `配置文件：${state.configPath}` : "";
   elements.connectButton.textContent = state.isConnected ? "断开连接" : "连接";
   elements.serverToggleButton.textContent = state.isServerRunning ? "停止服务器" : "启动服务器";
   elements.serverToggleButton.className = state.isServerRunning ? "ghost-button" : "secondary-button";
   elements.serverStatusText.textContent = state.isServerRunning
-    ? `服务端已启动：${state.localIp}:${elements.serverListenPortInput.value || "1883"}${state.isMqttServerAuthEnabled ? "，已启用认证" : ""}`
+    ? `服务端已启动，可连接地址：${elements.serverLocalIpInput.value || state.localIp}:${elements.serverListenPortInput.value || "1883"}${state.isMqttServerAuthEnabled ? "，已启用认证" : ""}`
     : "服务端未启动";
   elements.serverClientCountButton.textContent = `当前客户端连接数：${state.serverClientCount}`;
   elements.serverClientCountButton.disabled = !state.isServerRunning;

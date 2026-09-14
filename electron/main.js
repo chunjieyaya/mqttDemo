@@ -356,6 +356,7 @@ class MqttService {
         devices: [...this.lanScanState.devices],
       },
       localIp: getLocalIPv4(),
+      localIps: getLocalIPv4Entries(),
       configPath: this.getConfigPath(),
     };
   }
@@ -2800,14 +2801,15 @@ function getLocalIPv4Entry(ip) {
   return getLocalIPv4Entries().find((entry) => entry.address === targetIp) || null;
 }
 
-// 枚举本机所有非内网 IPv4 地址，并按可用性排序。
+// 枚举本机所有非回环 IPv4 地址，并按可用性排序。
 function getLocalIPv4Entries() {
   const interfaces = os.networkInterfaces();
   const localEntries = [];
-  for (const interfaceEntries of Object.values(interfaces)) {
+  for (const [interfaceName, interfaceEntries] of Object.entries(interfaces)) {
     for (const entry of interfaceEntries || []) {
       if (entry.family === "IPv4" && !entry.internal) {
         localEntries.push({
+          interfaceName,
           address: entry.address,
           mac: normalizeMacAddress(entry.mac),
         });

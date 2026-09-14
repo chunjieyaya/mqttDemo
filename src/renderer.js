@@ -227,6 +227,7 @@ const state = {
   editingFavoriteNoteIndex: null,
   gitTab: "commands",
   gitSearchText: "",
+  httpTab: "params",
   networkTab: "history",
   networkFavoritesSearch: "",
   editingNetworkLogNoteIndex: null,
@@ -399,6 +400,29 @@ const elements = {
   networkMessageInput: document.querySelector("#network-message-input"),
   networkSendButton: document.querySelector("#network-send-button"),
   networkFormatButton: document.querySelector("#network-format-button"),
+  broadcastPresetSelect: document.querySelector("#broadcast-preset-select"),
+  broadcastHostInput: document.querySelector("#broadcast-host-input"),
+  broadcastPortInput: document.querySelector("#broadcast-port-input"),
+  broadcastMessageTypeSelect: document.querySelector("#broadcast-message-type-select"),
+  broadcastMessageInput: document.querySelector("#broadcast-message-input"),
+  broadcastSendButton: document.querySelector("#broadcast-send-button"),
+  httpMethodSelect: document.querySelector("#http-method-select"),
+  httpUrlInput: document.querySelector("#http-url-input"),
+  httpSendButton: document.querySelector("#http-send-button"),
+  httpRequestTabs: document.querySelector("#http-request-tabs"),
+  httpParamsPanel: document.querySelector("#http-params-panel"),
+  httpHeadersPanel: document.querySelector("#http-headers-panel"),
+  httpBodyPanel: document.querySelector("#http-body-panel"),
+  httpAddParamButton: document.querySelector("#http-add-param-button"),
+  httpAddHeaderButton: document.querySelector("#http-add-header-button"),
+  httpParamsList: document.querySelector("#http-params-list"),
+  httpHeadersList: document.querySelector("#http-headers-list"),
+  httpBodyInput: document.querySelector("#http-body-input"),
+  httpResponseStatus: document.querySelector("#http-response-status"),
+  httpResponseMeta: document.querySelector("#http-response-meta"),
+  httpResponseHeaders: document.querySelector("#http-response-headers"),
+  httpResponseBody: document.querySelector("#http-response-body"),
+  httpClearResponseButton: document.querySelector("#http-clear-response-button"),
   networkTabs: document.querySelector("#network-tabs"),
   networkHistoryPanel: document.querySelector("#network-history-panel"),
   networkFavoritesPanel: document.querySelector("#network-favorites-panel"),
@@ -659,6 +683,35 @@ function bindEvents() {
   elements.udpServerToggleButton.addEventListener("click", handleUdpServerToggle);
   elements.networkSendButton.addEventListener("click", handleNetworkSend);
   elements.networkFormatButton.addEventListener("click", handleNetworkFormat);
+  elements.broadcastPresetSelect.addEventListener("change", handleBroadcastPresetChange);
+  elements.broadcastSendButton.addEventListener("click", handleBroadcastSend);
+  elements.broadcastMessageInput.addEventListener("keydown", (event) => {
+    if (event.ctrlKey && event.key === "Enter") {
+      event.preventDefault();
+      handleBroadcastSend();
+    }
+  });
+  elements.httpRequestTabs.querySelectorAll("[data-http-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.httpTab = button.dataset.httpTab || "params";
+      renderHttpTabs(state.httpTab);
+    });
+  });
+  elements.httpAddParamButton.addEventListener("click", () => addHttpKeyValueRow(elements.httpParamsList));
+  elements.httpAddHeaderButton.addEventListener("click", () => addHttpKeyValueRow(elements.httpHeadersList));
+  elements.httpSendButton.addEventListener("click", handleHttpSend);
+  elements.httpClearResponseButton.addEventListener("click", clearHttpResponse);
+  elements.httpUrlInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      handleHttpSend();
+    }
+  });
+  elements.httpUrlInput.addEventListener("paste", () => {
+    // 等待浏览器把剪贴板内容写入输入框后再解析 URL。
+    setTimeout(() => syncHttpParamsFromUrl(), 0);
+  });
+  elements.httpUrlInput.addEventListener("change", syncHttpParamsFromUrl);
   elements.networkSendChannelSelect.addEventListener("change", renderNetworkSendTargets);
   elements.networkTabs.querySelectorAll("[data-network-tab]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1069,6 +1122,8 @@ function renderAll() {
   renderLogPauseButton();
   renderLogs();
   renderGitTool();
+  renderBroadcastPreset();
+  renderHttpTool();
   renderNetworkState();
   renderNetworkClientTargetModes();
   renderNetworkLogs();
@@ -1481,6 +1536,202 @@ function renderGitScenarios() {
       </details>
     `)
     .join("");
+}
+
+function renderBroadcastPreset() {
+  if (!elements.broadcastPresetSelect || !elements.broadcastHostInput) {
+    return;
+  }
+
+  const preset = elements.broadcastPresetSelect.value;
+  elements.broadcastHostInput.readOnly = preset !== "custom";
+  if (preset !== "custom") {
+    elements.broadcastHostInput.value = preset;
+  }
+}
+
+function handleBroadcastPresetChange() {
+  renderBroadcastPreset();
+}
+
+async function handleBroadcastSend() {
+  const host = elements.broadcastHostInput.value.trim();
+  const port = Number(elements.broadcastPortInput.value);
+  const message = elements.broadcastMessageInput.value;
+
+  if (!host) {
+    showToast("请输入广播地址", true);
+    elements.broadcastHostInput.focus();
+    return;
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    showToast("广播端口必须是 1-65535", true);
+    elements.broadcastPortInput.focus();
+    return;
+  }
+  if (!message) {
+    showToast("请输入广播内容", true);
+    elements.broadcastMessageInput.focus();
+    return;
+  }
+
+  try {
+    elements.broadcastSendButton.disabled = true;
+    const result = await window.mqttApi.sendBroadcast({
+      host,
+      port,
+      messageType: Number(elements.broadcastMessageTypeSelect.value),
+      message,
+    });
+    showToast(`广播已发送：${result.host}:${result.port}`);
+  } catch (error) {
+    showToast(error.message || "广播发送失败", true);
+  } finally {
+    elements.broadcastSendButton.disabled = false;
+  }
+}
+
+function renderHttpTool() {
+  renderHttpTabs(state.httpTab);
+  if (!elements.httpParamsList.children.length) {
+    addHttpKeyValueRow(elements.httpParamsList);
+  }
+  if (!elements.httpHeadersList.children.length) {
+    addHttpKeyValueRow(elements.httpHeadersList);
+  }
+}
+
+function renderHttpTabs(tabName) {
+  const activeTab = ["params", "headers", "body"].includes(tabName) ? tabName : "params";
+  elements.httpRequestTabs.querySelectorAll("[data-http-tab]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.httpTab === activeTab);
+  });
+  elements.httpParamsPanel.classList.toggle("active", activeTab === "params");
+  elements.httpHeadersPanel.classList.toggle("active", activeTab === "headers");
+  elements.httpBodyPanel.classList.toggle("active", activeTab === "body");
+}
+
+function addHttpKeyValueRow(container, key = "", value = "") {
+  const row = document.createElement("div");
+  row.className = "http-key-value-row";
+  row.innerHTML = `
+    <input type="text" class="http-key-input" placeholder="Key" value="${escapeHtml(key)}" />
+    <input type="text" class="http-value-input" placeholder="Value" value="${escapeHtml(value)}" />
+    <button type="button" class="ghost-button http-remove-row-button" aria-label="删除此行">删除</button>
+  `;
+  row.querySelector(".http-remove-row-button").addEventListener("click", () => row.remove());
+  container.appendChild(row);
+}
+
+function getHttpKeyValueEntries(container) {
+  return [...container.querySelectorAll(".http-key-value-row")].reduce((result, row) => {
+    const key = row.querySelector(".http-key-input")?.value.trim();
+    const value = row.querySelector(".http-value-input")?.value ?? "";
+    if (key) {
+      result[key] = value;
+    }
+    return result;
+  }, {});
+}
+
+function syncHttpParamsFromUrl() {
+  const rawUrl = elements.httpUrlInput.value.trim();
+  if (!rawUrl || !rawUrl.includes("?")) {
+    return;
+  }
+
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return;
+  }
+
+  if (!url.search) {
+    return;
+  }
+
+  const queryEntries = [...url.searchParams.entries()];
+  if (!queryEntries.length) {
+    return;
+  }
+
+  // URL 粘贴后以 URL 中的查询参数为准，清掉空行，避免发送时出现重复参数。
+  elements.httpParamsList.innerHTML = "";
+  queryEntries.forEach(([key, value]) => {
+    addHttpKeyValueRow(elements.httpParamsList, key, value);
+  });
+  renderHttpTabs("params");
+}
+
+async function handleHttpSend() {
+  const rawUrl = elements.httpUrlInput.value.trim();
+  const method = elements.httpMethodSelect.value;
+  if (!rawUrl) {
+    showToast("请输入请求 URL", true);
+    elements.httpUrlInput.focus();
+    return;
+  }
+
+  try {
+    const url = new URL(rawUrl);
+    const params = getHttpKeyValueEntries(elements.httpParamsList);
+    // 先清空 URL 自带的查询参数，再以 Params 面板内容生成最终查询串。
+    [...url.searchParams.keys()].forEach((key) => url.searchParams.delete(key));
+    Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
+
+    const headers = getHttpKeyValueEntries(elements.httpHeadersList);
+    const body = elements.httpBodyInput.value;
+    elements.httpSendButton.disabled = true;
+    elements.httpResponseStatus.textContent = "请求中";
+    elements.httpResponseStatus.className = "status-badge";
+    elements.httpResponseMeta.textContent = "正在等待服务器响应";
+
+    const response = await window.mqttApi.sendHttpRequest({
+      method,
+      url: url.toString(),
+      headers,
+      body,
+      timeout: 15000,
+    });
+
+    elements.httpResponseStatus.textContent = `${response.statusCode} ${response.statusMessage}`.trim();
+    elements.httpResponseStatus.className = response.statusCode >= 200 && response.statusCode < 400
+      ? "status-badge connected"
+      : "status-badge disconnected";
+    elements.httpResponseMeta.textContent = `${response.durationMs} ms`;
+    elements.httpResponseHeaders.textContent = JSON.stringify(response.headers || {}, null, 2);
+    elements.httpResponseBody.textContent = formatHttpResponseBody(response.body);
+  } catch (error) {
+    elements.httpResponseStatus.textContent = "请求失败";
+    elements.httpResponseStatus.className = "status-badge disconnected";
+    elements.httpResponseMeta.textContent = "";
+    elements.httpResponseHeaders.textContent = "暂无响应头";
+    elements.httpResponseBody.textContent = error.message || "HTTP 请求失败";
+    showToast(error.message || "HTTP 请求失败", true);
+  } finally {
+    elements.httpSendButton.disabled = false;
+  }
+}
+
+function formatHttpResponseBody(body) {
+  const text = String(body ?? "");
+  if (!text.trim()) {
+    return "空响应";
+  }
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}
+
+function clearHttpResponse() {
+  elements.httpResponseStatus.textContent = "未请求";
+  elements.httpResponseStatus.className = "status-badge disconnected";
+  elements.httpResponseMeta.textContent = "等待请求";
+  elements.httpResponseHeaders.textContent = "暂无响应头";
+  elements.httpResponseBody.textContent = "暂无响应体";
 }
 
 function normalizeGitSearchText(value) {

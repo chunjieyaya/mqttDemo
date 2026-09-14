@@ -45,6 +45,16 @@
           <span class="tool-nav-icon">NU</span>
           <span>TCP/UDP</span>
         </button>
+        <!-- UDP 广播工具 -->
+        <button type="button" class="tool-nav-item" data-tool="broadcast">
+          <span class="tool-nav-icon">BC</span>
+          <span>发送广播</span>
+        </button>
+        <!-- HTTP 请求工具 -->
+        <button type="button" class="tool-nav-item" data-tool="http">
+          <span class="tool-nav-icon">HT</span>
+          <span>HTTP 请求</span>
+        </button>
         <!-- WebSocket 调试工具 -->
         <button type="button" class="tool-nav-item" data-tool="websocket">
           <span class="tool-nav-icon">WS</span>
@@ -311,6 +321,135 @@
 
           <div id="git-scenario-panel" class="publish-tab-panel">
             <div id="git-scenario-list" class="git-scenario-list"></div>
+          </div>
+        </section>
+      </div>
+      <!-- UDP 广播工具 -->
+      <div class="tool-view" data-tool-view="broadcast">
+        <section class="panel broadcast-panel">
+          <div class="panel-title-row">
+            <h2>发送广播</h2>
+            <span class="muted-text">UDP Broadcast</span>
+          </div>
+
+          <p class="muted-text broadcast-hint">
+            常用广播地址为 255.255.255.255；如果只想在当前网段广播，也可以输入网段广播地址，例如 192.168.1.255。
+          </p>
+
+          <div class="grid-two">
+            <label class="field">
+              <span>常用广播地址</span>
+              <select id="broadcast-preset-select">
+                <option value="255.255.255.255">255.255.255.255（全局广播）</option>
+                <option value="192.168.1.255">192.168.1.255（示例网段）</option>
+                <option value="custom">手工输入</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>广播地址</span>
+              <input id="broadcast-host-input" type="text" value="255.255.255.255" placeholder="例如：192.168.1.255" />
+            </label>
+          </div>
+
+          <div class="grid-two">
+            <label class="field">
+              <span>广播端口</span>
+              <input id="broadcast-port-input" type="number" value="9000" min="1" max="65535" placeholder="手工输入 1-65535" />
+            </label>
+
+            <label class="field">
+              <span>数据类型</span>
+              <select id="broadcast-message-type-select">
+                <option value="0">UTF-8 文本</option>
+                <option value="1" selected>JSON 文本</option>
+                <option value="2">原始字符串</option>
+                <option value="3">Base64</option>
+                <option value="4">十六进制</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>广播内容</span>
+            <textarea id="broadcast-message-input" rows="8" placeholder="输入要广播的内容"></textarea>
+          </label>
+
+          <div class="action-row">
+            <button id="broadcast-send-button" class="primary-button" type="button">发送广播</button>
+            <p class="muted-text">每次发送都会创建一个 UDP 广播数据包，不要求先打开 UDP 客户端。</p>
+          </div>
+        </section>
+      </div>
+      <!-- HTTP 请求工具 -->
+      <div class="tool-view" data-tool-view="http">
+        <section class="panel http-panel">
+          <div class="panel-title-row">
+            <h2>HTTP 请求</h2>
+            <span id="http-response-status" class="status-badge disconnected">未请求</span>
+          </div>
+
+          <div class="http-request-line">
+            <select id="http-method-select" class="http-method-select">
+              <option>GET</option>
+              <option>POST</option>
+              <option>PUT</option>
+              <option>PATCH</option>
+              <option>DELETE</option>
+              <option>HEAD</option>
+              <option>OPTIONS</option>
+            </select>
+            <input id="http-url-input" type="url" placeholder="https://example.com/api/users" />
+            <button id="http-send-button" class="primary-button" type="button">发送</button>
+          </div>
+
+          <div class="http-request-tabs" id="http-request-tabs">
+            <button type="button" class="http-request-tab active" data-http-tab="params">Params</button>
+            <button type="button" class="http-request-tab" data-http-tab="headers">Headers</button>
+            <button type="button" class="http-request-tab" data-http-tab="body">Body</button>
+          </div>
+
+          <div id="http-params-panel" class="http-request-tab-panel active">
+            <div class="http-section-title">
+              <span>查询参数</span>
+              <button id="http-add-param-button" class="secondary-button" type="button">添加参数</button>
+            </div>
+            <div id="http-params-list" class="http-key-value-list"></div>
+          </div>
+
+          <div id="http-headers-panel" class="http-request-tab-panel">
+            <div class="http-section-title">
+              <span>请求头</span>
+              <button id="http-add-header-button" class="secondary-button" type="button">添加请求头</button>
+            </div>
+            <div id="http-headers-list" class="http-key-value-list"></div>
+          </div>
+
+          <div id="http-body-panel" class="http-request-tab-panel">
+            <label class="field">
+              <span>请求体</span>
+              <textarea id="http-body-input" rows="8" placeholder='{"name":"mqttDemo"}'></textarea>
+            </label>
+          </div>
+
+          <div class="http-response-panel">
+            <div class="http-response-header">
+              <div class="http-section-title">
+                <span>响应</span>
+                <span id="http-response-meta" class="muted-text">等待请求</span>
+              </div>
+              <button id="http-clear-response-button" class="ghost-button" type="button">清空响应</button>
+            </div>
+            <div class="http-response-grid">
+              <section>
+                <h3>响应头</h3>
+                <pre id="http-response-headers" class="http-response-box">暂无响应头</pre>
+              </section>
+              <section>
+                <h3>响应体</h3>
+                <pre id="http-response-body" class="http-response-box">暂无响应体</pre>
+              </section>
+            </div>
           </div>
         </section>
       </div>

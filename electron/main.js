@@ -7,6 +7,8 @@ const net = require("net");
 const dgram = require("dgram");
 const dns = require("dns").promises;
 const { execFile } = require("child_process");
+const http = require("http");
+const https = require("https");
 const ip2region = require("node-ip2region");
 const sudo = require("sudo-prompt");
 const { Aedes } = require("aedes");
@@ -1222,6 +1224,101 @@ class MqttService {
       clientIp: getLocalIPv4(),
     });
     return { sent: 1, total: 1, failed: 0 };
+  }
+
+  // 发送 UDP 广播。广播必须显式开启 SO_BROADCAST，不能直接复用普通单播发送逻辑。
+  async sendBroadcast(payload) {
+    const host = String(payload?.host || "255.255.255.255").trim();
+    const port = Number(payload?.port);
+    if (!host) {
+      throw new Error("请输入广播地址");
+    }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error("广播端口必须是 1-65535");
+    }
+
+    const messageType = Number(payload?.messageType) || 0;
+    const content = String(payload?.message ?? "");
+    const buffer = convertToPayload(content, messageType);
+    const socket = dgram.createSocket("udp4");
+
+    try {
+      await bindUdpSocket(socket, 0);
+      socket.setBroadcast(true);
+      await sendUdpMessage(socket, buffer, port, host);
+      this.pushLog({
+        topic: "UDP 广播",
+        message: content,
+        isSent: true,
+        messageType,
+        clientId: `${host}:${port}`,
+        clientIp: getLocalIPv4(),
+      });
+      return { sent: 1, total: 1, failed: 0, host, port };
+    } finally {
+      await closeUdpSocket(socket);
+    }
+  }
+
+  // 在主进程发起 HTTP 请求，绕过渲染进程 file:// 页面可能遇到的跨域限制。
+  async sendHttpRequest(payload) {
+    const rawUrl = String(payload?.url || "").trim();
+    const method = String(payload?.method || "GET").toUpperCase();
+    const timeoutMs = Math.min(Math.max(Number(payload?.timeout) || 15000, 1000), 120000);
+    if (!rawUrl) {
+      throw new Error("请输入请求 URL");
+    }
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      throw new Error("URL 必须以 http:// 或 https:// 开头");
+    }
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      throw new Error("URL 格式不正确");
+    }
+
+    const headers = payload?.headers && typeof payload.headers === "object"
+      ? Object.fromEntries(Object.entries(payload.headers).map(([key, value]) => [String(key), String(value)]))
+      : {};
+    const body = String(payload?.body ?? "");
+    const requestBody = ["GET", "HEAD"].includes(method) ? "" : body;
+    if (requestBody && !Object.keys(headers).some((key) => key.toLowerCase() === "content-length")) {
+      headers["Content-Length"] = Buffer.byteLength(requestBody);
+    }
+
+    const transport = parsedUrl.protocol === "https:" ? https : http;
+    const startedAt = Date.now();
+
+    return new Promise((resolve, reject) => {
+      const request = transport.request(parsedUrl, {
+        method,
+        headers,
+        timeout: timeoutMs,
+      }, (response) => {
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("end", () => {
+          resolve({
+            statusCode: response.statusCode || 0,
+            statusMessage: response.statusMessage || "",
+            headers: response.headers,
+            body: Buffer.concat(chunks).toString("utf8"),
+            durationMs: Date.now() - startedAt,
+          });
+        });
+      });
+
+      request.on("timeout", () => {
+        request.destroy(new Error(`请求超时（>${timeoutMs}ms）`));
+      });
+      request.on("error", reject);
+      if (requestBody) {
+        request.write(requestBody);
+      }
+      request.end();
+    });
   }
 
   // 启动 UDP 服务端并监听指定端口的数据包。
@@ -3311,6 +3408,14 @@ function registerIpcHandlers() {
 
   ipcMain.handle("udp:send-client", async (_event, payload) => {
     return mqttService.sendUdpClient(payload);
+  });
+
+  ipcMain.handle("udp:send-broadcast", async (_event, payload) => {
+    return mqttService.sendBroadcast(payload);
+  });
+
+  ipcMain.handle("http:send-request", async (_event, payload) => {
+    return mqttService.sendHttpRequest(payload);
   });
 
   ipcMain.handle("udp:start-server", async (_event, payload) => {

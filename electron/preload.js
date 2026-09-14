@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("mqttApi", {
   openUdpClient: (payload) => ipcRenderer.invoke("udp:open-client", payload),
   closeUdpClient: () => ipcRenderer.invoke("udp:close-client"),
   sendUdpClient: (payload) => ipcRenderer.invoke("udp:send-client", payload),
+  sendBroadcast: (payload) => ipcRenderer.invoke("udp:send-broadcast", payload),
+  sendHttpRequest: (payload) => ipcRenderer.invoke("http:send-request", payload),
   startUdpServer: (payload) => ipcRenderer.invoke("udp:start-server", payload),
   stopUdpServer: () => ipcRenderer.invoke("udp:stop-server"),
   sendUdpServer: (payload) => ipcRenderer.invoke("udp:send-server", payload),

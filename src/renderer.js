@@ -356,6 +356,7 @@ const elements = {
   lanFilterTabs: document.querySelector("#lan-filter-tabs"),
   lanSortSelect: document.querySelector("#lan-sort-select"),
   lanViewToggle: document.querySelector("#lan-view-toggle"),
+  lanReloadButton: document.querySelector("#lan-reload-button"),
   lanResultCount: document.querySelector("#lan-result-count"),
   lanCardGrid: document.querySelector("#lan-card-grid"),
   lanTableView: document.querySelector("#lan-table-view"),
@@ -699,6 +700,12 @@ function bindEvents() {
     });
   }
   elements.lanExportButton?.addEventListener("click", handleLanExport);
+  elements.lanReloadButton?.addEventListener("click", async () => {
+    if (state.lanScan.isScanning) {
+      await handleLanScanStop();
+    }
+    handleLanScanStart();
+  });
   elements.lanIpRangeInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();

@@ -4284,6 +4284,28 @@ button {
   box-shadow: var(--shadow-soft);
 }
 
+.lan-reload-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-strong);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  flex-shrink: 0;
+}
+
+.lan-reload-button:hover {
+  background: var(--panel-strong);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
 .lan-result-count {
   padding: 10px 14px 0;
   font-size: 12px;
@@ -4305,8 +4327,8 @@ button {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 2px;
+  padding: 5px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -4439,6 +4461,12 @@ button {
   font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.lan-mac-value {
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.4;
 }
 
 .lan-mac-value,

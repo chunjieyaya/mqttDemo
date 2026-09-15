@@ -269,12 +269,12 @@ const state = {
     search: "",
     isPortScanning: false,
     scanPort: 0,
-    isScanningPort: null, // 正在扫描端口的IP地址
-    singlePortScanProgress: null, // 单个IP端口扫描进度
+    portScanningIps: new Set(),       // 正在扫描端口的 IP 集合（支持多 IP 并发）
+    portScanProgress: new Map(),      // ip → 进度对象 {scanned, total, openPorts}
+    portStopFlags: new Map(),         // ip → boolean，用于按 IP 单独停止
     portSearch: "", // 端口搜索结果搜索关键词
-    currentScanIp: null, // 当前正在扫描的IP
+    currentScanIp: null, // 当前正在扫描的IP（保留向后兼容）
     scannedPorts: [], // 已扫描的开放端口/协议列表
-    stopScan: false, // 停止扫描标志
     // 设备发现视图状态：排序、卡片/表格切换、详情抽屉与探测选项。
     sort: "ip-asc",
     view: "card",
@@ -1141,7 +1141,7 @@ async function bootstrap() {
     applyLanScanPayload(payload);
     // 端口扫描进行中时，进度条由 updateLanCardPortScanProgress 定向更新，
     // 避免 renderLanScan 全量重建卡片网格导致抖动。
-    if (!state.lanScan.isScanningPort) {
+    if (!state.lanScan.portScanningIps.size) {
       renderLanScan();
     }
   });
@@ -5296,13 +5296,13 @@ function handleLanDeviceTableClick(event) {
   }
 
   if (action === "scan") {
-    // 如果正在扫描该IP，则停止扫描
-    if (state.lanScan.isScanningPort === ip) {
-      state.lanScan.stopScan = true;
+    // 如果正在扫描该IP，则停止该IP的扫描
+    if (isLanIpScanningPort(ip)) {
+      state.lanScan.portStopFlags.set(ip, true);
       showToast(`正在停止 ${ip} 的端口扫描...`);
       return;
     }
-    // 否则开始扫描
+    // 否则开始扫描（多 IP 可并发）
     handleLanSingleIpPortScan(ip);
   } else if (action === "detail") {
     // 查看上次扫描结果
@@ -5448,8 +5448,8 @@ function getLanDeviceCardHtml(device) {
   const openPorts = normalizeLanOpenPortEntries(device.openPorts);
   const sourceTags = getLanSourceTags(device);
   const isPinging = state.lanScan.pingingIp === device.ip;
-  const isScanningPort = state.lanScan.isScanningPort === device.ip;
-  const portScanProgress = isScanningPort ? state.lanScan.singlePortScanProgress : null;
+  const isScanningPort = isLanIpScanningPort(device.ip);
+  const portScanProgress = getLanPortScanProgress(device.ip);
   const portScanPercent = portScanProgress
     ? Math.min(100, Math.round((portScanProgress.scanned / portScanProgress.total) * 100))
     : 0;
@@ -5531,6 +5531,31 @@ function updateLanCardPortScanProgress(ip, scanned, total) {
   }
 }
 
+// 判断指定 IP 是否正在端口扫描
+function isLanIpScanningPort(ip) {
+  return state.lanScan.portScanningIps.has(ip);
+}
+
+// 获取指定 IP 的端口扫描进度
+function getLanPortScanProgress(ip) {
+  return state.lanScan.portScanProgress.get(ip) || null;
+}
+
+// 为指定 IP 注册一个正在进行的端口扫描
+function startLanPortScan(ip, total) {
+  state.lanScan.portScanningIps.add(ip);
+  state.lanScan.portScanProgress.set(ip, { ip, scanned: 0, total, openPorts: [] });
+  state.lanScan.portStopFlags.set(ip, false);
+}
+
+// 完成/停止指定 IP 的端口扫描，清理状态并渲染
+function finishLanPortScan(ip) {
+  state.lanScan.portScanningIps.delete(ip);
+  state.lanScan.portScanProgress.delete(ip);
+  state.lanScan.portStopFlags.delete(ip);
+  renderLanScan();
+}
+
 function getLanSourceText(device) {
   const tags = getLanSourceTags(device);
   return tags.length ? tags.join(" · ") : "—";
@@ -5538,8 +5563,8 @@ function getLanSourceText(device) {
 
 function getLanDeviceTableRowHtml(device) {
   const mac = getLanMacText(device);
-  const isScanningThisIp = state.lanScan.isScanningPort === device.ip;
-  const scanProgress = isScanningThisIp ? state.lanScan.singlePortScanProgress : null;
+  const isScanningThisIp = isLanIpScanningPort(device.ip);
+  const scanProgress = getLanPortScanProgress(device.ip);
   const scanProgressText = scanProgress
     ? `扫描进度 ${Math.min(100, Math.round((scanProgress.scanned / scanProgress.total) * 100))}% (${scanProgress.scanned}/${scanProgress.total})`
     : "";
@@ -5596,8 +5621,9 @@ function renderLanScan() {
     ? `扫描进度 ${scanPercent}%`
     : "开始扫描";
   elements.lanStopScanButton && (elements.lanStopScanButton.disabled = !state.lanScan.isScanning);
-  elements.lanPortScanButton.disabled = state.lanScan.isPortScanning;
-  elements.lanPortScanButton.textContent = state.lanScan.isPortScanning ? "扫描中..." : "扫描端口";
+  const scanningCount = state.lanScan.portScanningIps.size;
+  elements.lanPortScanButton.disabled = scanningCount > 0;
+  elements.lanPortScanButton.textContent = scanningCount > 0 ? `扫描中 (${scanningCount})` : "扫描端口";
   elements.lanScanSummary.textContent = getLanScanSummaryText();
 
   if (elements.lanSortSelect && elements.lanSortSelect.value !== state.lanScan.sort) {
@@ -5788,43 +5814,25 @@ function getFilteredLanDevices() {
  *              每次并发扫描200个端口，实时更新进度显示
  */
 async function handleLanSingleIpPortScan(ip) {
-  // 检查是否已有端口扫描正在进行，防止重复扫描
-  if (state.lanScan.isScanningPort) {
-    showToast("正在扫描其他IP，请稍候", true);
-    return;
-  }
-
   // 端口范围：21 到 65535
   const startPort = 21;
   const endPort = 65535;
   const total = (endPort - startPort + 1) * LAN_PORT_SCAN_PROTOCOLS.length;
 
-  // 重置停止标志，确保新扫描不受之前停止操作影响
-  state.lanScan.stopScan = false;
+  // 注册到并发扫描集合
+  startLanPortScan(ip, total);
+  renderLanScan();
+
+  const openPorts = [];
 
   try {
-    // 标记当前正在扫描的IP
-    state.lanScan.isScanningPort = ip;
-    // 立即初始化进度对象，确保渲染时能显示进度
-    state.lanScan.singlePortScanProgress = {
-      ip,
-      scanned: 0,
-      total,
-      openPorts: [],
-    };
-    renderLanScan();
-
-    const openPorts = [];
-
-    // 并发扫描，每次并发 200 个端口（提高扫描速度）
+    // 并发扫描，每次并发 200 个端口
     const concurrency = 200;
     for (let port = startPort; port <= endPort; port += concurrency) {
-      // 检查是否停止扫描
-      if (state.lanScan.stopScan) {
-        state.lanScan.stopScan = false;
-        state.lanScan.isScanningPort = null;
-        state.lanScan.singlePortScanProgress = null;
-        renderLanScan();
+      // 检查该IP是否被请求停止
+      if (state.lanScan.portStopFlags.get(ip)) {
+        state.lanScan.portStopFlags.set(ip, false);
+        finishLanPortScan(ip);
         showToast(`${ip} 端口扫描已停止`);
         return;
       }
@@ -5851,15 +5859,12 @@ async function handleLanSingleIpPortScan(ip) {
         }
       });
 
-      // 更新进度显示
+      // 更新进度
       const scannedPorts = Math.min(port + concurrency - startPort, endPort - startPort + 1);
       const scanned = Math.min(scannedPorts * LAN_PORT_SCAN_PROTOCOLS.length, total);
-      state.lanScan.singlePortScanProgress = {
-        ip,
-        scanned,
-        total,
-        openPorts: normalizeLanOpenPortEntries(openPorts),
-      };
+      state.lanScan.portScanProgress.set(ip, {
+        ip, scanned, total, openPorts: normalizeLanOpenPortEntries(openPorts),
+      });
       updateLanCardPortScanProgress(ip, scanned, total);
     }
 
@@ -5872,12 +5877,10 @@ async function handleLanSingleIpPortScan(ip) {
       state.lanScan.devices[deviceIndex].scanPort = normalizedOpenPorts.length > 0 ? formatLanOpenPorts(normalizedOpenPorts) : 0;
     }
 
-    state.lanScan.isScanningPort = null;
-    state.lanScan.singlePortScanProgress = null;
     // 保存扫描结果到状态
     state.lanScan.currentScanIp = ip;
     state.lanScan.scannedPorts = normalizeLanOpenPortEntries(openPorts);
-    renderLanScan();
+    finishLanPortScan(ip);
 
     // 跳转到端口扫描结果页面
     showLanPortScanPage(ip, state.lanScan.scannedPorts);
@@ -5888,10 +5891,7 @@ async function handleLanSingleIpPortScan(ip) {
       showToast(`${ip} 扫描完成，未发现开放端口`);
     }
   } catch (error) {
-    state.lanScan.isScanningPort = null;
-    state.lanScan.singlePortScanProgress = null;
-    state.lanScan.stopScan = false;
-    renderLanScan();
+    finishLanPortScan(ip);
     showToast(error.message || "端口扫描失败", true);
   }
 }
@@ -6275,9 +6275,9 @@ function renderLanPortScan() {
   elements.lanPortScanIp.textContent = ip;
   elements.lanPortScanOpenCount.textContent = String(openPorts.length);
 
-  // 计算扫描进度
-  const progress = state.lanScan.singlePortScanProgress;
-  if (progress && progress.ip === ip) {
+  // 计算扫描进度（取当前IP的进度）
+  const progress = getLanPortScanProgress(ip);
+  if (progress) {
     const percent = Math.round((progress.scanned / progress.total) * 100);
     elements.lanPortScanProgress.textContent = `${percent}% (${progress.scanned}/${progress.total})`;
   } else {

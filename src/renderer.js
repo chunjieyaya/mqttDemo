@@ -275,6 +275,14 @@ const state = {
     currentScanIp: null, // 当前正在扫描的IP
     scannedPorts: [], // 已扫描的开放端口/协议列表
     stopScan: false, // 停止扫描标志
+    // 设备发现视图状态：排序、卡片/表格切换、详情抽屉与探测选项。
+    sort: "ip-asc",
+    view: "card",
+    stage: "done",
+    gatewayMac: "",
+    probeOptions: { enableIcmp: true, enableTcp: true, resolveName: true },
+    detailIp: null,
+    pingingIp: null,
   },
 };
 
@@ -342,14 +350,35 @@ const elements = {
   subscriptionOptions: document.querySelector("#subscription-options"),
   lanIpRangeInput: document.querySelector("#lan-ip-range-input"),
   lanStartScanButton: document.querySelector("#lan-start-scan-button"),
+  lanStopScanButton: document.querySelector("#lan-stop-scan-button"),
   lanScanSummary: document.querySelector("#lan-scan-summary"),
   lanTotalCount: document.querySelector("#lan-total-count"),
   lanNewCount: document.querySelector("#lan-new-count"),
-  lanPrinterCount: document.querySelector("#lan-printer-count"),
-  lanCameraCount: document.querySelector("#lan-camera-count"),
+  lanOnlineCount: document.querySelector("#lan-online-count"),
+  lanMacCount: document.querySelector("#lan-mac-count"),
+  lanLatencyValue: document.querySelector("#lan-latency-value"),
   lanProgressText: document.querySelector("#lan-progress-text"),
+  lanProgressBar: document.querySelector("#lan-progress-bar"),
+  lanProgressFill: document.querySelector("#lan-progress-fill"),
+  lanProgressDetail: document.querySelector("#lan-progress-detail"),
   lanSearchInput: document.querySelector("#lan-search-input"),
   lanFilterTabs: document.querySelector("#lan-filter-tabs"),
+  lanSortSelect: document.querySelector("#lan-sort-select"),
+  lanViewToggle: document.querySelector("#lan-view-toggle"),
+  lanResultCount: document.querySelector("#lan-result-count"),
+  lanCardGrid: document.querySelector("#lan-card-grid"),
+  lanTableView: document.querySelector("#lan-table-view"),
+  lanEmptyState: document.querySelector("#lan-empty-state"),
+  lanExportButton: document.querySelector("#lan-export-button"),
+  lanCopyButton: document.querySelector("#lan-copy-button"),
+  lanProbeIcmp: document.querySelector("#lan-probe-icmp"),
+  lanProbeTcp: document.querySelector("#lan-probe-tcp"),
+  lanProbeName: document.querySelector("#lan-probe-name"),
+  lanDeviceDrawer: document.querySelector("#lan-device-drawer"),
+  lanDrawerTitle: document.querySelector("#lan-drawer-title"),
+  lanDrawerSubtitle: document.querySelector("#lan-drawer-subtitle"),
+  lanDrawerBody: document.querySelector("#lan-drawer-body"),
+  lanDrawerClose: document.querySelector("#lan-drawer-close"),
   lanDeviceTableBody: document.querySelector("#lan-device-table-body"),
   lanPortInput: document.querySelector("#lan-port-input"),
   lanPortScanButton: document.querySelector("#lan-port-scan-button"),
@@ -636,6 +665,7 @@ function bindEvents() {
   });
 
   elements.lanStartScanButton.addEventListener("click", handleLanScanStart);
+  elements.lanStopScanButton?.addEventListener("click", handleLanScanStop);
   elements.lanSearchInput.addEventListener("input", () => {
     state.lanScan.search = elements.lanSearchInput.value.trim();
     renderLanScan();
@@ -649,12 +679,48 @@ function bindEvents() {
     state.lanScan.filter = button.dataset.lanFilter || "all";
     renderLanScan();
   });
+  elements.lanSortSelect?.addEventListener("change", () => {
+    state.lanScan.sort = elements.lanSortSelect.value || "ip-asc";
+    renderLanScan();
+  });
+  elements.lanViewToggle?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-lan-view]");
+    if (!button) {
+      return;
+    }
+
+    state.lanScan.view = button.dataset.lanView === "table" ? "table" : "card";
+    // 视图偏好本地保存，避免每次进页面都要重新切换。
+    try {
+      window.localStorage.setItem("lan-view", state.lanScan.view);
+    } catch {
+      // 隐私模式下 localStorage 可能不可用，忽略即可。
+    }
+    renderLanScan();
+  });
+  for (const [element, key] of [
+    [elements.lanProbeIcmp, "enableIcmp"],
+    [elements.lanProbeTcp, "enableTcp"],
+    [elements.lanProbeName, "resolveName"],
+  ]) {
+    element?.addEventListener("change", () => {
+      state.lanScan.probeOptions = { ...state.lanScan.probeOptions, [key]: element.checked };
+    });
+  }
+  elements.lanExportButton?.addEventListener("click", handleLanExport);
   elements.lanIpRangeInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
       handleLanScanStart();
     }
   });
+  elements.lanCopyButton?.addEventListener("click", handleLanCopyAll);
+  elements.lanCardGrid?.addEventListener("click", handleLanDeviceCardClick);
+  elements.lanCardGrid?.addEventListener("keydown", handleLanDeviceCardKeydown);
+  elements.lanTableView?.addEventListener("click", handleLanDeviceTableClick);
+  elements.lanDrawerClose?.addEventListener("click", closeLanDeviceDrawer);
+  elements.lanDeviceDrawer?.addEventListener("click", handleLanDrawerClick);
+  elements.lanDeviceDrawer?.addEventListener("submit", handleLanDrawerSubmit);
   elements.lanPortScanButton.addEventListener("click", handleLanPortScanStart);
   elements.lanPortInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
@@ -662,7 +728,6 @@ function bindEvents() {
       handleLanPortScanStart();
     }
   });
-  elements.lanDeviceTableBody.addEventListener("click", handleLanDeviceTableClick);
   elements.lanPortScanBackButton?.addEventListener("click", handleLanPortScanBack);
   elements.lanPortSearchInput?.addEventListener("input", () => {
     state.lanScan.portSearch = elements.lanPortSearchInput.value.trim();
@@ -974,6 +1039,12 @@ function handleToolNavClick(event) {
 }
 
 function handleGlobalShortcuts(event) {
+  // ESC 优先关闭局域网设备详情抽屉，符合弹层交互习惯。
+  if (event.key === "Escape" && state.lanScan.detailIp) {
+    closeLanDeviceDrawer();
+    return;
+  }
+
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "q") {
     event.preventDefault();
     state.activeTool = "lan";
@@ -1025,6 +1096,16 @@ function clampSidebarWidth(width) {
 async function bootstrap() {
   bindEvents();
 
+  // 恢复上次选择的设备列表视图（卡片 / 表格）。
+  try {
+    const savedLanView = window.localStorage.getItem("lan-view");
+    if (savedLanView === "table" || savedLanView === "card") {
+      state.lanScan.view = savedLanView;
+    }
+  } catch {
+    // localStorage 不可用时保持默认卡片视图。
+  }
+
   window.mqttApi.onStateChange((payload) => {
     applyState(payload);
     renderAll();
@@ -1066,7 +1147,12 @@ async function bootstrap() {
   window.mqttApi.onLanScanDone?.((payload) => {
     applyLanScanPayload(payload);
     renderLanScan();
-    showToast(`扫描完成，发现 ${state.lanScan.devices.length} 台设备`);
+    // 扫描结束后的提示同时给出在线台数和成功获取 MAC 的台数，便于判断结果是否完整。
+    const onlineCount = state.lanScan.devices.filter((device) => device.online).length;
+    const macCount = state.lanScan.devices.filter((device) => Boolean(device.mac)).length;
+    showToast(payload?.aborted
+      ? `扫描已停止，已发现 ${state.lanScan.devices.length} 台设备`
+      : `扫描完成，在线 ${onlineCount} 台，已获取 MAC ${macCount} 台`);
   });
 
   const initialState = await window.mqttApi.getInitialState();
@@ -5051,30 +5137,48 @@ function applyLanScanPayload(payload) {
     completed: Number(payload.completed ?? state.lanScan.completed) || 0,
     percent: Number(payload.percent ?? state.lanScan.percent) || 0,
     isScanning: Boolean(payload.isScanning),
+    stage: String(payload.stage || state.lanScan.stage || "done"),
+    gatewayMac: String(payload.gatewayMac ?? state.lanScan.gatewayMac ?? ""),
+    probeOptions: payload.probeOptions
+      ? { ...state.lanScan.probeOptions, ...payload.probeOptions }
+      : state.lanScan.probeOptions,
   };
 }
 
 function normalizeLanDevice(device) {
   const openPorts = normalizeLanOpenPortEntries(device?.openPorts);
   const scanPort = String(device?.scanPort ?? "").trim();
+  const mac = String(device?.mac || "").toUpperCase();
+  const latencyValue = device?.latencyMs;
 
   return {
-    hostname: String(device?.hostname || "未解析"),
+    // 名称解析失败时后端用 IP 占位，这里保留原值，由界面显示成"未命名设备"。
+    hostname: String(device?.hostname || device?.ip || "未命名设备"),
     type: String(device?.type || "未知设备"),
     ip: String(device?.ip || ""),
-    mac: String(device?.mac || ""),
+    mac,
+    vendor: String(device?.vendor || ""),
     isNew: Boolean(device?.isNew),
     discoveredAt: String(device?.discoveredAt || ""),
     openPorts,
     portStatus: String(device?.portStatus || ""),
     scanPort,
+    online: device?.online === undefined ? true : Boolean(device.online),
+    latencyMs: latencyValue === null || latencyValue === undefined || !Number.isFinite(Number(latencyValue))
+      ? null
+      : Number(latencyValue),
+    sources: Array.isArray(device?.sources) ? device.sources.map((source) => String(source)) : [],
+    macVisible: device?.macVisible === undefined ? Boolean(mac) : Boolean(device.macVisible),
+    macSource: String(device?.macSource || ""),
+    lastSeen: String(device?.lastSeen || ""),
+    nameSource: String(device?.nameSource || ""),
   };
 }
 
 async function handleLanScanStart() {
   const ipRange = elements.lanIpRangeInput.value.trim();
   if (!ipRange) {
-    showToast("请输入 IP 段", true);
+    showToast("请输入 IP 段或 CIDR", true);
     return;
   }
 
@@ -5087,13 +5191,38 @@ async function handleLanScanStart() {
       completed: 0,
       percent: 0,
       isScanning: true,
+      stage: "probing",
+      filter: "all",
+      detailIp: null,
     };
     renderLanScan();
-    await window.mqttApi.startLanScan(ipRange);
+    await window.mqttApi.startLanScan({
+      ipRange,
+      ...state.lanScan.probeOptions,
+    });
   } catch (error) {
     state.lanScan.isScanning = false;
+    state.lanScan.stage = "done";
     renderLanScan();
     showToast(error.message || "局域网扫描失败", true);
+  }
+}
+
+// 停止正在进行的扫描，后端会在下一个地址开始前退出。
+async function handleLanScanStop() {
+  try {
+    const result = await window.mqttApi.stopLanScan();
+    if (result && result.ok === false) {
+      showToast(result.message || "当前没有正在进行的扫描", true);
+      return;
+    }
+
+    state.lanScan.isScanning = false;
+    state.lanScan.stage = "done";
+    renderLanScan();
+    showToast("已停止扫描");
+  } catch (error) {
+    showToast(error.message || "停止扫描失败", true);
   }
 }
 
@@ -5187,7 +5316,474 @@ function handleLanDeviceTableClick(event) {
     } else {
       showToast("该设备暂无扫描结果", true);
     }
+  } else if (action === "ping") {
+    handleLanHostRetest(ip);
+  } else if (action === "drawer") {
+    openLanDeviceDrawer(ip);
+  } else if (action === "copy") {
+    copyLanDeviceInfo(ip);
   }
+}
+
+// 复制单台设备的关键信息，方便粘贴到工单或聊天窗口。
+async function copyLanDeviceInfo(ip) {
+  const device = state.lanScan.devices.find((item) => item.ip === ip);
+  if (!device) {
+    return;
+  }
+
+  await copyTextToClipboard(getLanDeviceClipboardText(device));
+  showToast(`已复制 ${device.ip} 的设备信息`);
+}
+
+function getLanDeviceClipboardText(device) {
+  const parts = [
+    `名称: ${getLanDeviceDisplayName(device)}`,
+    `IP: ${device.ip}`,
+    `MAC: ${device.mac || "不可见"}`,
+    device.vendor ? `厂商: ${device.vendor}` : "",
+    `类型: ${device.type}`,
+    `状态: ${device.online ? "在线" : "离线"}`,
+    device.latencyMs === null ? "" : `延迟: ${device.latencyMs} ms`,
+  ];
+  const openPorts = normalizeLanOpenPortEntries(device.openPorts);
+  if (openPorts.length) {
+    parts.push(`开放端口: ${formatLanOpenPorts(openPorts)}`);
+  }
+
+  return parts.filter(Boolean).join("  ");
+}
+
+function getLanDeviceResolvedName(device) {
+  const hostname = String(device?.hostname || "").trim();
+  if (!hostname || hostname === "未解析" || /^bogon$/i.test(hostname) || hostname.toLowerCase() === String(device?.ip || "").toLowerCase()) {
+    return "";
+  }
+
+  return hostname;
+}
+
+function getLanDeviceDisplayName(device) {
+  return getLanDeviceResolvedName(device) || device.ip || "未命名设备";
+}
+
+function isLanDeviceNamed(device) {
+  return Boolean(getLanDeviceResolvedName(device));
+}
+
+// 设备头像文字：优先名称首字符（区分中英文），无名设备用 IP 最后一段。
+function getLanDeviceAvatarText(device) {
+  const name = getLanDeviceDisplayName(device);
+  if (name !== "未命名设备") {
+    return name.slice(0, 2).toUpperCase();
+  }
+
+  const lastSegment = String(device.ip || "").split(".").pop();
+  return lastSegment ? lastSegment.slice(-2) : "?";
+}
+
+// 用 IP 生成稳定的色相，保证同一台设备每次刷新颜色一致。
+function getLanDeviceAvatarStyle(device) {
+  const parts = String(device.ip || "").split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const seed = (parts[0] * 7 + parts[1] * 13 + parts[2] * 23 + parts[3] * 31) % 360;
+  return `--lan-avatar-hue: ${seed}`;
+}
+
+// 延迟徽章：按快慢分档，无 ICMP 响应时显示"端口响应"而不是伪造延迟数字。
+function getLanLatencyBadge(device) {
+  if (!device.online) {
+    return '<span class="lan-badge lan-badge-offline">离线</span>';
+  }
+
+  if (device.latencyMs === null || device.latencyMs === undefined) {
+    return '<span class="lan-badge lan-badge-tcp" title="未响应 ICMP，通过端口探测确认在线">端口响应</span>';
+  }
+
+  const latency = Number(device.latencyMs);
+  const level = latency < 10 ? "fast" : latency < 50 ? "mid" : "slow";
+  return `<span class="lan-badge lan-badge-latency lan-latency-${level}">${latency} ms</span>`;
+}
+
+// 在线状态点：扫描中显示脉冲动画，离线设备显示灰点。
+function getLanStatusDot(device) {
+  if (!device.online) {
+    return '<span class="lan-status-dot lan-status-offline" title="离线"></span>';
+  }
+
+  const pulsing = state.lanScan.isScanning ? " lan-status-pulsing" : "";
+  return `<span class="lan-status-dot lan-status-online${pulsing}" title="在线"></span>`;
+}
+
+// MAC 展示：取不到时说明原因，跨网段设备额外提示只能看到网关 MAC。
+function getLanMacText(device) {
+  if (device.mac) {
+    return { text: device.mac, hint: "", missing: false };
+  }
+
+  if (device.sources && device.sources.some((source) => source.startsWith("tcp")) === false && !device.online) {
+    return { text: "离线设备", hint: "设备当前未响应", missing: true };
+  }
+
+  if (!device.online) {
+    return { text: "离线设备", hint: "设备当前未响应", missing: true };
+  }
+
+  const gatewayHint = state.lanScan.gatewayMac
+    ? `本机 ARP 表中只看到网关 MAC（${state.lanScan.gatewayMac}），跨网段设备无法获取真实 MAC。`
+    : "跨网段或设备未在本机 ARP 表中留下记录，无法获取真实 MAC。";
+  return { text: "跨网段·MAC 不可见", hint: gatewayHint, missing: true };
+}
+
+// 探测来源标签，让用户知道"在线"是怎么判断出来的。
+function getLanSourceTags(device) {
+  const tags = (device.sources || []).map((source) => {
+    if (source === "icmp") return "ICMP";
+    if (source === "arp") return "ARP";
+    if (source === "local") return "本机";
+    if (source.startsWith("tcp:")) return source.slice(4);
+    return source;
+  });
+
+  return [...new Set(tags)];
+}
+
+function getLanDeviceCardHtml(device) {
+  const mac = getLanMacText(device);
+  const openPorts = normalizeLanOpenPortEntries(device.openPorts);
+  const sourceTags = getLanSourceTags(device);
+  const isPinging = state.lanScan.pingingIp === device.ip;
+
+  return `
+    <article class="lan-card${device.online ? "" : " lan-card-offline"}${device.isNew ? " lan-card-new" : ""}${isPinging ? " lan-card-pinging" : ""}"
+      tabindex="0"
+      role="button"
+      data-lan-card-ip="${escapeHtml(device.ip)}"
+      aria-label="${escapeHtml(device.ip)}">
+      <div class="lan-card-accent" aria-hidden="true"></div>
+      <header class="lan-card-head">
+        <div class="lan-card-title">
+          <div class="lan-card-name-row">
+            ${getLanStatusDot(device)}
+            <span class="lan-card-name" title="${escapeHtml(device.ip)}">${escapeHtml(device.ip)}</span>
+            ${device.isNew ? '<span class="lan-new-tag">新设备</span>' : ""}
+          </div>
+        </div>
+      </header>
+
+      <dl class="lan-card-meta">
+        <div class="lan-card-meta-row">
+          <dt>MAC</dt>
+          <dd class="lan-mac-value${mac.missing ? " lan-mac-missing" : ""}" title="${escapeHtml(mac.hint || mac.text)}">
+            <span>${escapeHtml(mac.text)}</span>
+            ${mac.missing ? "" : `<button type="button" class="lan-copy-button" data-lan-action="copy" data-lan-ip="${escapeHtml(device.ip)}" title="复制设备信息" aria-label="复制设备信息">⧉</button>`}
+          </dd>
+        </div>
+        <div class="lan-card-meta-row">
+          <dt>厂商</dt>
+          <dd>${escapeHtml(device.vendor || "—")}</dd>
+        </div>
+        <div class="lan-card-meta-row">
+          <dt>类型</dt>
+          <dd>${escapeHtml(device.type)}</dd>
+        </div>
+      </dl>
+
+      <div class="lan-card-tags">
+        ${openPorts.length
+          ? openPorts.slice(0, 6).map((entry) => `<span class="lan-port-pill" title="${escapeHtml(getServiceName(entry.port))}">${entry.port}/${entry.protocol}</span>`).join("")
+          : '<span class="lan-port-pill lan-port-pill-empty">未获取端口</span>'}
+        ${openPorts.length > 6 ? `<span class="lan-port-pill lan-port-pill-more">+${openPorts.length - 6}</span>` : ""}
+      </div>
+
+      <footer class="lan-card-foot">
+        <span class="lan-source-tags" title="在线判定依据">
+          ${sourceTags.length ? sourceTags.slice(0, 5).map((tag) => `<span class="lan-source-tag">${escapeHtml(tag)}</span>`).join("") : '<span class="lan-source-tag">—</span>'}
+        </span>
+        <span class="lan-card-actions">
+          <button type="button" class="lan-action-button" data-lan-action="ping" data-lan-ip="${escapeHtml(device.ip)}" ${isPinging ? "disabled" : ""}>${isPinging ? "重测中" : "重测"}</button>
+          <button type="button" class="lan-action-button" data-lan-action="scan" data-lan-ip="${escapeHtml(device.ip)}">端口扫描</button>
+          <button type="button" class="lan-action-button lan-action-primary" data-lan-action="drawer" data-lan-ip="${escapeHtml(device.ip)}">详情</button>
+        </span>
+      </footer>
+    </article>
+  `;
+}
+
+function getLanSourceText(device) {
+  const tags = getLanSourceTags(device);
+  return tags.length ? tags.join(" · ") : "—";
+}
+
+function getLanDeviceTableRowHtml(device) {
+  const mac = getLanMacText(device);
+  const isScanningThisIp = state.lanScan.isScanningPort === device.ip;
+  const scanProgress = isScanningThisIp ? state.lanScan.singlePortScanProgress : null;
+  const scanProgressText = scanProgress
+    ? `扫描进度 ${Math.min(100, Math.round((scanProgress.scanned / scanProgress.total) * 100))}% (${scanProgress.scanned}/${scanProgress.total})`
+    : "";
+  const name = getLanDeviceDisplayName(device);
+  const named = isLanDeviceNamed(device);
+
+  return `
+    <tr class="${device.online ? "" : "lan-table-row-offline"}" title="双击复制设备信息" data-lan-device="${escapeHtml(serializeLanDevice(device))}">
+      <td>
+        <span class="lan-host-cell">${getLanStatusDot(device)}<span class="${named ? "" : "lan-name-missing"}">${escapeHtml(name)}</span>${device.isNew ? '<span class="lan-new-tag">新</span>' : ""}</span>
+      </td>
+      <td>${escapeHtml(device.ip)}</td>
+      <td class="lan-mac-cell ${mac.missing ? "lan-mac-missing" : ""}" title="${escapeHtml(mac.hint || mac.text)}">${escapeHtml(mac.text)}</td>
+      <td>${escapeHtml(device.vendor || "—")}</td>
+      <td>${escapeHtml(device.type)}</td>
+      <td>${getLanLatencyBadge(device)}</td>
+      <td>${device.online ? '<span class="lan-status-text-online">在线</span>' : '<span class="lan-status-text-offline">离线</span>'}<span class="lan-source-inline muted-text">${escapeHtml(getLanSourceText(device))}</span></td>
+      <td class="lan-open-ports-cell">${getLanDevicePortCellHtml(device, scanProgress)}</td>
+      <td>${escapeHtml(device.discoveredAt ? formatDateTime(device.discoveredAt) : "—")}</td>
+      <td class="lan-scan-actions">
+        <button type="button" class="lan-scan-port-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="scan">
+          ${isScanningThisIp ? "停止" : "扫描"}
+        </button>
+        ${scanProgressText ? `<span class="lan-scan-inline-progress">${escapeHtml(scanProgressText)}</span>` : ""}
+        <button type="button" class="lan-scan-detail-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="ping">重测</button>
+        <button type="button" class="lan-scan-detail-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="drawer">详情</button>
+      </td>
+    </tr>
+  `;
+}
+
+function renderLanScan() {
+  if (!elements.lanCardGrid || !elements.lanDeviceTableBody) {
+    return;
+  }
+
+  const defaultLanRange = getDefaultLanRange(state.localIp);
+  // 只在输入框为空时自动填默认网段。扫描过程中 renderLanScan 会被进度事件反复触发，
+  // 不能用本机 IP 推导出的网段覆盖用户刚手动输入的扫描范围。
+  if (
+    state.lanScan.ipRange &&
+    isIpRangeContainingIp(state.lanScan.ipRange, state.localIp) &&
+    elements.lanIpRangeInput.value !== state.lanScan.ipRange
+  ) {
+    elements.lanIpRangeInput.value = state.lanScan.ipRange;
+  } else if (!elements.lanIpRangeInput.value && state.localIp && state.localIp !== "未找到") {
+    elements.lanIpRangeInput.value = defaultLanRange;
+  }
+
+  const devices = state.lanScan.devices;
+  const filteredDevices = getFilteredLanDevices();
+  const onlineCount = devices.filter((device) => device.online).length;
+  const macCount = devices.filter((device) => Boolean(device.mac)).length;
+  const newCount = devices.filter((device) => device.isNew).length;
+  const latencies = devices.filter((device) => device.online && device.latencyMs !== null).map((device) => device.latencyMs);
+  const averageLatency = latencies.length
+    ? Math.round((latencies.reduce((total, value) => total + value, 0) / latencies.length) * 10) / 10
+    : null;
+
+  elements.lanTotalCount.textContent = String(devices.length);
+  elements.lanOnlineCount.textContent = String(onlineCount);
+  elements.lanNewCount.textContent = String(newCount);
+  elements.lanMacCount.textContent = String(macCount);
+  elements.lanLatencyValue.textContent = averageLatency === null ? "-" : `${averageLatency} ms`;
+  elements.lanProgressText.textContent = `${Math.min(100, Math.max(0, state.lanScan.percent || 0))}%`;
+  elements.lanStartScanButton.disabled = state.lanScan.isScanning;
+  elements.lanStartScanButton.textContent = state.lanScan.isScanning ? "扫描中..." : "开始扫描";
+  elements.lanStopScanButton && (elements.lanStopScanButton.disabled = !state.lanScan.isScanning);
+  elements.lanPortScanButton.disabled = state.lanScan.isPortScanning;
+  elements.lanPortScanButton.textContent = state.lanScan.isPortScanning ? "扫描中..." : "扫描端口";
+  elements.lanScanSummary.textContent = getLanScanSummaryText();
+
+  // 进度条只在扫描期间出现，完成后隐藏，避免长期占用视觉空间。
+  if (elements.lanProgressBar) {
+    elements.lanProgressBar.hidden = !state.lanScan.isScanning;
+    if (state.lanScan.isScanning) {
+      elements.lanProgressFill.style.width = `${Math.min(100, Math.max(0, state.lanScan.percent || 0))}%`;
+      elements.lanProgressDetail.textContent = `正在探测 ${state.lanScan.completed}/${state.lanScan.total || "?"} 个地址，已发现 ${devices.length} 台设备`;
+    }
+  }
+
+  if (elements.lanSortSelect && elements.lanSortSelect.value !== state.lanScan.sort) {
+    elements.lanSortSelect.value = state.lanScan.sort;
+  }
+
+  elements.lanFilterTabs.querySelectorAll("[data-lan-filter]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.lanFilter === state.lanScan.filter);
+  });
+  elements.lanViewToggle?.querySelectorAll("[data-lan-view]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.lanView === state.lanScan.view);
+  });
+
+  const isTableView = state.lanScan.view === "table";
+  elements.lanCardGrid.hidden = isTableView;
+  elements.lanTableView.hidden = !isTableView;
+  elements.lanEmptyState.hidden = filteredDevices.length > 0;
+
+  if (elements.lanResultCount) {
+    const filterText = state.lanScan.filter === "all" ? "全部" : "当前筛选";
+    elements.lanResultCount.textContent = `显示 ${filteredDevices.length} / ${devices.length} 台设备（${filterText}${state.lanScan.search ? `，查找“${state.lanScan.search}”` : ""}）`;
+  }
+
+  if (isTableView) {
+    elements.lanDeviceTableBody.innerHTML = filteredDevices.length
+      ? filteredDevices.map((device) => getLanDeviceTableRowHtml(device)).join("")
+      : '<tr class="lan-empty-row"><td colspan="10">没有符合条件的设备</td></tr>';
+  } else {
+    elements.lanCardGrid.innerHTML = filteredDevices
+      .map((device) => getLanDeviceCardHtml(device))
+      .join("");
+  }
+
+  // 详情抽屉跟随最新数据刷新，避免重测后抽屉里还是旧值。
+  if (state.lanScan.detailIp) {
+    renderLanDeviceDrawer();
+  }
+}
+
+function getLanDevicePortCellHtml(device, scanProgress) {
+  if (scanProgress) {
+    const openPorts = normalizeLanOpenPortEntries(scanProgress.openPorts);
+    return openPorts.length
+      ? `<span class="lan-port-open-cell">${escapeHtml(formatLanOpenPorts(openPorts))}</span>`
+      : '<span class="lan-port-scanning">扫描中</span>';
+  }
+
+  const openPorts = normalizeLanOpenPortEntries(device.openPorts);
+  if (openPorts.length) {
+    const openPortsText = formatLanOpenPorts(openPorts);
+    return `<span class="lan-port-open-cell" title="${escapeHtml(openPortsText)}">${escapeHtml(openPortsText)}</span>`;
+  }
+
+  if (device.portStatus === "closed") {
+    return '<span class="lan-port-closed-cell">未开放</span>';
+  }
+
+  return '<span class="lan-port-unscanned">未扫描</span>';
+}
+
+function formatLanOpenPorts(ports) {
+  return normalizeLanOpenPortEntries(ports)
+    .map((entry) => `${entry.port}/${entry.protocol}`)
+    .join(", ");
+}
+
+function getLanScanSummaryText() {
+  if (state.lanScan.isScanning) {
+    return `正在扫描 ${state.lanScan.ipRange || "当前网段"}，进度 ${state.lanScan.completed}/${state.lanScan.total || "?"}。`;
+  }
+
+  if (state.lanScan.scannedAt) {
+    const onlineCount = state.lanScan.devices.filter((device) => device.online).length;
+    const macCount = state.lanScan.devices.filter((device) => Boolean(device.mac)).length;
+    return `${formatDateTime(state.lanScan.scannedAt)} 扫描 ${state.lanScan.ipRange || "当前网段"}，在线 ${onlineCount} 台，已获取 MAC ${macCount} 台。`;
+  }
+
+  return "输入 IP 段或 CIDR（例如 192.168.1.0/24）后开始扫描，结果会自动保存。";
+}
+
+// 查找：支持 IP、MAC（含无分隔符写法）、名称、厂商、类型和端口。
+function getLanSearchTokens() {
+  return state.lanScan.search
+    .toLowerCase()
+    .split(/[\s,，]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+}
+
+function lanDeviceMatchesSearch(device, tokens) {
+  if (!tokens.length) {
+    return true;
+  }
+
+  const macCompact = String(device.mac || "").replace(/[^0-9a-f]/gi, "").toLowerCase();
+  const haystack = [
+    device.ip,
+    device.hostname,
+    device.mac,
+    device.vendor,
+    device.type,
+    getLanDeviceDisplayName(device),
+    formatLanOpenPorts(device.openPorts || []),
+    getLanSourceText(device),
+  ].join(" ").toLowerCase();
+
+  // 多个关键词之间是"与"关系，方便同时按 MAC 前缀 + 名称缩小范围。
+  return tokens.every((token) => {
+    const compactToken = token.replace(/[^0-9a-f]/gi, "");
+    // 输入 a45e 或 a4:5e 都能命中 MAC，避免用户纠结分隔符写法。
+    if (compactToken.length >= 4 && /^[0-9a-f]+$/.test(compactToken) && macCompact.includes(compactToken)) {
+      return true;
+    }
+    return haystack.includes(token);
+  });
+}
+
+function sortLanDevices(devices) {
+  const [field, direction] = String(state.lanScan.sort || "ip-asc").split("-");
+  const factor = direction === "desc" ? -1 : 1;
+
+  const compareText = (left, right) => String(left || "").localeCompare(String(right || ""), "zh-CN", { numeric: true });
+  // 空值排序：无论升序还是降序，缺少 MAC / 厂商的设备都固定排在最后，避免降序时把"无数据"顶到最前面。
+  const compareOptionalText = (leftValue, rightValue, direction) => {
+    const leftText = String(leftValue || "");
+    const rightText = String(rightValue || "");
+    if (!leftText && !rightText) return 0;
+    if (!leftText) return 1;
+    if (!rightText) return -1;
+    return leftText.localeCompare(rightText, "zh-CN", { numeric: true }) * direction;
+  };
+
+  const sorted = [...devices];
+  switch (field) {
+    case "name":
+      sorted.sort((left, right) => compareText(getLanDeviceDisplayName(left), getLanDeviceDisplayName(right)) * factor
+        || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)));
+      break;
+    case "mac":
+      sorted.sort((left, right) => compareOptionalText(left.mac, right.mac, factor)
+        || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)));
+      break;
+    case "vendor":
+      sorted.sort((left, right) => compareOptionalText(left.vendor, right.vendor, factor)
+        || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)));
+      break;
+    case "latency":
+      sorted.sort((left, right) => {
+        // 无延迟（禁 ICMP）和离线设备排在最后。
+        const leftValue = left.online && left.latencyMs !== null ? left.latencyMs : Number.POSITIVE_INFINITY;
+        const rightValue = right.online && right.latencyMs !== null ? right.latencyMs : Number.POSITIVE_INFINITY;
+        return (leftValue - rightValue) * factor || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip));
+      });
+      break;
+    case "new":
+      sorted.sort((left, right) => Number(right.isNew) - Number(left.isNew) || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)));
+      break;
+    case "status":
+      sorted.sort((left, right) => Number(right.online) - Number(left.online) || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)));
+      break;
+    default:
+      sorted.sort((left, right) => (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)) * factor);
+      break;
+  }
+
+  return sorted;
+}
+
+function getFilteredLanDevices() {
+  const tokens = getLanSearchTokens();
+  const filtered = state.lanScan.devices.filter((device) => {
+    const matchesFilter =
+      state.lanScan.filter === "all" ||
+      (state.lanScan.filter === "online" && device.online) ||
+      (state.lanScan.filter === "offline" && !device.online) ||
+      (state.lanScan.filter === "new" && device.isNew) ||
+      (state.lanScan.filter === "printer" && device.type === "打印机") ||
+      (state.lanScan.filter === "camera" && device.type === "摄像头");
+
+    if (!matchesFilter) {
+      return false;
+    }
+
+    return lanDeviceMatchesSearch(device, tokens);
+  });
+
+  return sortLanDevices(filtered);
 }
 
 /**
@@ -5305,140 +5901,275 @@ async function handleLanSingleIpPortScan(ip) {
   }
 }
 
-function renderLanScan() {
-  if (!elements.lanDeviceTableBody) {
+// ===== 局域网设备交互：卡片、详情抽屉、重测与导出 =====
+
+// 卡片上的按钮优先响应，其余区域点击打开详情抽屉。
+function handleLanDeviceCardClick(event) {
+  const actionButton = event.target.closest("[data-lan-action]");
+  if (actionButton) {
+    handleLanDeviceTableClick(event);
     return;
   }
 
-  const defaultLanRange = getDefaultLanRange(state.localIp);
-  // 只在输入框为空时自动填默认网段。扫描过程中 renderLanScan 会被进度事件反复触发，
-  // 不能用本机 IP 推导出的网段覆盖用户刚手动输入的扫描范围。
-  if (
-    state.lanScan.ipRange &&
-    isIpRangeContainingIp(state.lanScan.ipRange, state.localIp) &&
-    elements.lanIpRangeInput.value !== state.lanScan.ipRange
-  ) {
-    elements.lanIpRangeInput.value = state.lanScan.ipRange;
-  } else if (!elements.lanIpRangeInput.value && state.localIp && state.localIp !== "未找到") {
-    elements.lanIpRangeInput.value = defaultLanRange;
+  const card = event.target.closest("[data-lan-card-ip]");
+  if (card) {
+    openLanDeviceDrawer(card.dataset.lanCardIp);
   }
-
-  const devices = state.lanScan.devices;
-  const filteredDevices = getFilteredLanDevices();
-  const newCount = devices.filter((device) => device.isNew).length;
-  const printerCount = devices.filter((device) => device.type === "打印机").length;
-  const cameraCount = devices.filter((device) => device.type === "摄像头").length;
-
-  elements.lanTotalCount.textContent = String(devices.length);
-  elements.lanNewCount.textContent = String(newCount);
-  elements.lanPrinterCount.textContent = String(printerCount);
-  elements.lanCameraCount.textContent = String(cameraCount);
-  elements.lanProgressText.textContent = `${Math.min(100, Math.max(0, state.lanScan.percent || 0))}%`;
-  elements.lanStartScanButton.disabled = state.lanScan.isScanning;
-  elements.lanStartScanButton.textContent = state.lanScan.isScanning ? "扫描中..." : "开始扫描";
-  elements.lanPortScanButton.disabled = state.lanScan.isPortScanning;
-  elements.lanPortScanButton.textContent = state.lanScan.isPortScanning ? "扫描中..." : "扫描端口";
-  elements.lanScanSummary.textContent = getLanScanSummaryText();
-
-  elements.lanFilterTabs.querySelectorAll("[data-lan-filter]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.lanFilter === state.lanScan.filter);
-  });
-
-  if (!filteredDevices.length) {
-    elements.lanDeviceTableBody.innerHTML = '<tr class="lan-empty-row"><td colspan="6">暂无设备，输入 IP 段后点击开始扫描。</td></tr>';
-    return;
-  }
-
-  elements.lanDeviceTableBody.innerHTML = filteredDevices.map((device) => {
-    const isScanningThisIp = state.lanScan.isScanningPort === device.ip;
-    const scanProgress = isScanningThisIp ? state.lanScan.singlePortScanProgress : null;
-    const scanProgressText = scanProgress
-      ? `扫描进度 ${Math.min(100, Math.round((scanProgress.scanned / scanProgress.total) * 100))}% (${scanProgress.scanned}/${scanProgress.total})`
-      : "";
-
-    return `
-      <tr title="双击复制设备信息" data-lan-device="${escapeHtml(serializeLanDevice(device))}">
-        <td>
-          <span class="lan-host-cell">${device.isNew ? '<span class="lan-new-dot"></span>' : ""}<span>${escapeHtml(device.hostname)}</span></span>
-        </td>
-        <td>${escapeHtml(device.type)}</td>
-        <td>${escapeHtml(device.ip)}</td>
-        <td>${escapeHtml(device.mac || "未知")}</td>
-        <td class="lan-open-ports-cell">${getLanDevicePortCellHtml(device, scanProgress)}</td>
-        <td class="lan-scan-actions">
-          <button type="button" class="lan-scan-port-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="scan">
-            ${isScanningThisIp ? "停止" : "扫描"}
-          </button>
-          ${scanProgressText ? `<span class="lan-scan-inline-progress">${escapeHtml(scanProgressText)}</span>` : ""}
-          ${normalizeLanOpenPortEntries(device.openPorts).length > 0 ? `
-            <button type="button" class="lan-scan-detail-button" data-lan-ip="${escapeHtml(device.ip)}" data-lan-action="detail">
-              详情
-            </button>
-          ` : ""}
-        </td>
-      </tr>
-    `;
-  }).join("");
 }
 
-function getLanDevicePortCellHtml(device, scanProgress) {
-  if (scanProgress) {
-    const openPorts = normalizeLanOpenPortEntries(scanProgress.openPorts);
-    return openPorts.length
-      ? `<span class="lan-port-open-cell">${escapeHtml(formatLanOpenPorts(openPorts))}</span>`
-      : '<span class="lan-port-scanning">扫描中</span>';
+// 卡片支持键盘操作：Enter 打开详情，Space 重测，符合列表项的可访问性习惯。
+function handleLanDeviceCardKeydown(event) {
+  const card = event.target.closest("[data-lan-card-ip]");
+  if (!card) {
+    return;
   }
 
+  if (event.key === "Enter") {
+    event.preventDefault();
+    openLanDeviceDrawer(card.dataset.lanCardIp);
+  } else if (event.key === " ") {
+    event.preventDefault();
+    handleLanHostRetest(card.dataset.lanCardIp);
+  }
+}
+
+function getLanDevice(ip) {
+  return state.lanScan.devices.find((device) => device.ip === ip) || null;
+}
+
+// 对单台设备重新探测一次，用后端结果刷新该设备状态。
+async function handleLanHostRetest(ip) {
+  if (state.lanScan.pingingIp) {
+    showToast("正在重测其他设备，请稍候", true);
+    return;
+  }
+
+  state.lanScan.pingingIp = ip;
+  renderLanScan();
+
+  try {
+    const result = await window.mqttApi.pingLanHost(ip);
+    const device = result?.device || getLanDevice(ip);
+    if (result?.online && device) {
+      showToast(`${ip} 在线${device.latencyMs === null ? "（端口响应）" : `，延迟 ${device.latencyMs} ms`}`);
+    } else {
+      showToast(`${ip} 未响应，已标记为离线`, true);
+    }
+  } catch (error) {
+    showToast(error.message || "重测失败", true);
+  } finally {
+    state.lanScan.pingingIp = null;
+    renderLanScan();
+  }
+}
+
+function openLanDeviceDrawer(ip) {
+  if (!getLanDevice(ip)) {
+    return;
+  }
+
+  state.lanScan.detailIp = ip;
+  elements.lanDeviceDrawer.hidden = false;
+  renderLanDeviceDrawer();
+}
+
+function closeLanDeviceDrawer() {
+  state.lanScan.detailIp = null;
+  if (elements.lanDeviceDrawer) {
+    elements.lanDeviceDrawer.hidden = true;
+  }
+}
+
+function handleLanDrawerClick(event) {
+  if (event.target.closest("[data-lan-drawer-close]") || event.target.closest("#lan-drawer-close")) {
+    closeLanDeviceDrawer();
+    return;
+  }
+
+  const actionButton = event.target.closest("[data-lan-action]");
+  if (actionButton && actionButton.dataset.lanAction !== "drawer") {
+    handleLanDeviceTableClick(event);
+  }
+}
+
+// 抽屉里的端口检查表单：输入端口号后逐个试连，结果直接合并回设备。
+async function handleLanDrawerSubmit(event) {
+  event.preventDefault();
+  const device = getLanDevice(state.lanScan.detailIp);
+  if (!device) {
+    return;
+  }
+
+  const input = elements.lanDrawerBody?.querySelector("#lan-drawer-port-input");
+  const ports = String(input?.value || "")
+    .split(/[\s,，]+/)
+    .map((value) => Number.parseInt(value, 10))
+    .filter((value) => Number.isInteger(value) && value >= 1 && value <= 65535);
+
+  if (!ports.length) {
+    showToast("请输入有效端口号（1-65535）", true);
+    return;
+  }
+
+  const uniquePorts = [...new Set(ports)].slice(0, 32);
+  const button = elements.lanDrawerBody?.querySelector("#lan-drawer-port-check");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "检测中…";
+  }
+
+  try {
+    const results = await Promise.all(uniquePorts.map(async (port) => ({
+      port,
+      protocol: "TCP",
+      isOpen: await window.mqttApi.checkPortOpen(device.ip, port, "TCP"),
+    })));
+
+    const opened = results.filter((item) => item.isOpen).map((item) => createLanOpenPortEntry(item.port, item.protocol));
+    const deviceIndex = state.lanScan.devices.findIndex((item) => item.ip === device.ip);
+    if (deviceIndex >= 0) {
+      const previous = normalizeLanOpenPortEntries(state.lanScan.devices[deviceIndex].openPorts);
+      // 只覆盖本次检测的端口，保留之前扫出来的其它端口结果。
+      state.lanScan.devices[deviceIndex].openPorts = normalizeLanOpenPortEntries([
+        ...previous.filter((entry) => !uniquePorts.includes(entry.port)),
+        ...opened,
+      ]);
+      state.lanScan.devices[deviceIndex].portStatus = opened.length ? "open" : state.lanScan.devices[deviceIndex].portStatus;
+    }
+
+    renderLanScan();
+    showToast(opened.length
+      ? `${device.ip} 开放 ${opened.map((entry) => entry.port).join(", ")}`
+      : `${device.ip} 这些端口均未开放`, opened.length === 0);
+  } catch (error) {
+    showToast(error.message || "端口检测失败", true);
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "检测端口";
+    }
+  }
+}
+
+function renderLanDeviceDrawer() {
+  const device = getLanDevice(state.lanScan.detailIp);
+  if (!device) {
+    closeLanDeviceDrawer();
+    return;
+  }
+
+  const name = getLanDeviceDisplayName(device);
+  const mac = getLanMacText(device);
   const openPorts = normalizeLanOpenPortEntries(device.openPorts);
-  if (openPorts.length) {
-    const openPortsText = formatLanOpenPorts(openPorts);
-    return `<span class="lan-port-open-cell" title="${escapeHtml(openPortsText)}">${escapeHtml(openPortsText)}</span>`;
-  }
+  elements.lanDrawerTitle.textContent = name;
+  elements.lanDrawerSubtitle.textContent = `${device.ip}${device.vendor ? ` · ${device.vendor}` : ""}`;
 
-  if (device.portStatus === "closed") {
-    return '<span class="lan-port-closed-cell">未开放</span>';
-  }
+  elements.lanDrawerBody.innerHTML = `
+    <div class="lan-drawer-status">
+      ${getLanStatusDot(device)}
+      <span>${device.online ? "在线" : "离线"}</span>
+      ${getLanLatencyBadge(device)}
+      ${device.isNew ? '<span class="lan-new-tag">新设备</span>' : ""}
+    </div>
 
-  return '<span class="lan-port-unscanned">未扫描</span>';
-}
+    <dl class="lan-drawer-list">
+      <div><dt>名称</dt><dd>${escapeHtml(name)}${device.nameSource ? `<span class="muted-text">（${escapeHtml(device.nameSource === "netbios" ? "NetBIOS" : device.nameSource === "dns" ? "DNS" : "系统")}）</span>` : ""}</dd></div>
+      <div><dt>IP 地址</dt><dd class="lan-mono">${escapeHtml(device.ip)}</dd></div>
+      <div><dt>MAC 地址</dt><dd class="lan-mono${mac.missing ? " lan-mac-missing" : ""}">${escapeHtml(mac.text)}</dd></div>
+      ${mac.hint ? `<div><dt>说明</dt><dd class="muted-text">${escapeHtml(mac.hint)}</dd></div>` : ""}
+      <div><dt>厂商</dt><dd>${escapeHtml(device.vendor || "未识别")}</dd></div>
+      <div><dt>设备类型</dt><dd>${escapeHtml(device.type)}</dd></div>
+      <div><dt>在线判定</dt><dd>${escapeHtml(getLanSourceText(device))}</dd></div>
+      <div><dt>首次发现</dt><dd>${escapeHtml(device.discoveredAt ? formatDateTime(device.discoveredAt) : "—")}</dd></div>
+      <div><dt>最近在线</dt><dd>${escapeHtml(device.lastSeen ? formatDateTime(device.lastSeen) : "—")}</dd></div>
+    </dl>
 
-function formatLanOpenPorts(ports) {
-  return normalizeLanOpenPortEntries(ports)
-    .map((entry) => `${entry.port}/${entry.protocol}`)
-    .join(", ");
-}
+    <section class="lan-drawer-section">
+      <h4>开放端口</h4>
+      <div class="lan-drawer-ports">
+        ${openPorts.length
+          ? openPorts.map((entry) => `<span class="lan-port-pill" title="${escapeHtml(getServiceName(entry.port))}">${entry.port}/${entry.protocol}<small>${escapeHtml(getServiceName(entry.port))}</small></span>`).join("")
+          : '<span class="muted-text">设备发现阶段未命中常见端口，可点击“扫描端口”做全端口扫描。</span>'}
+      </div>
+    </section>
 
-function getLanScanSummaryText() {
-  if (state.lanScan.isScanning) {
-    return `正在扫描 ${state.lanScan.ipRange || "当前网段"}，进度 ${state.lanScan.completed}/${state.lanScan.total || "?"}。`;
-  }
+    <section class="lan-drawer-section">
+      <h4>端口检查</h4>
+      <form id="lan-drawer-port-form" class="lan-drawer-port-form">
+        <input id="lan-drawer-port-input" type="text" placeholder="例如：80,443,1883,3389" />
+        <button id="lan-drawer-port-check" class="secondary-button" type="submit">检测端口</button>
+      </form>
+    </section>
 
-  if (state.lanScan.scannedAt) {
-    return `已加载上次扫描结果，${formatDateTime(state.lanScan.scannedAt)} 发现 ${state.lanScan.devices.length} 台设备。`;
-  }
+    <section class="lan-drawer-section">
+      <h4>操作</h4>
+      <div class="lan-drawer-actions">
+        <button type="button" class="secondary-button" data-lan-action="ping" data-lan-ip="${escapeHtml(device.ip)}">重新探测</button>
+        <button type="button" class="secondary-button" data-lan-action="scan" data-lan-ip="${escapeHtml(device.ip)}">全端口扫描</button>
+        <button type="button" class="secondary-button" data-lan-action="copy" data-lan-ip="${escapeHtml(device.ip)}">复制信息</button>
+        <button type="button" class="secondary-button" id="lan-drawer-open-port-page">查看端口页</button>
+      </div>
+    </section>
+  `;
 
-  return "输入 IP 段后开始扫描，结果会自动保存。";
-}
-
-function getFilteredLanDevices() {
-  const search = state.lanScan.search.toLowerCase();
-  return state.lanScan.devices.filter((device) => {
-    const matchesFilter =
-      state.lanScan.filter === "all" ||
-      (state.lanScan.filter === "new" && device.isNew) ||
-      (state.lanScan.filter === "printer" && device.type === "打印机") ||
-      (state.lanScan.filter === "camera" && device.type === "摄像头");
-
-    if (!matchesFilter) {
-      return false;
+  elements.lanDrawerBody.querySelector("#lan-drawer-open-port-page")?.addEventListener("click", () => {
+    const currentPorts = normalizeLanOpenPortEntries(device.openPorts);
+    if (currentPorts.length) {
+      closeLanDeviceDrawer();
+      showLanPortScanPage(device.ip, currentPorts);
+    } else {
+      showToast("该设备暂无扫描结果，请先扫描端口", true);
     }
-
-    if (!search) {
-      return true;
-    }
-
-    return `${device.hostname} ${device.ip} ${device.mac} ${device.type} ${formatLanOpenPorts(device.openPorts || [])}`.toLowerCase().includes(search);
   });
+}
+
+// 导出当前筛选结果，列顺序对齐设备盘点习惯，便于和路由器 DHCP 列表对账。
+async function handleLanExport() {
+  const devices = getFilteredLanDevices();
+  if (!devices.length) {
+    showToast("没有可导出的设备", true);
+    return;
+  }
+
+  const header = ["名称", "IP地址", "MAC地址", "厂商", "设备类型", "状态", "延迟(ms)", "在线判定", "开放端口", "首次发现", "最近在线"];
+  const rows = devices.map((device) => [
+    getLanDeviceDisplayName(device),
+    device.ip,
+    device.mac || "不可见",
+    device.vendor || "",
+    device.type,
+    device.online ? "在线" : "离线",
+    device.latencyMs === null ? "" : String(device.latencyMs),
+    getLanSourceText(device),
+    formatLanOpenPorts(device.openPorts || []),
+    device.discoveredAt || "",
+    device.lastSeen || "",
+  ]);
+
+  const csv = [header, ...rows]
+    .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(","))
+    .join("\r\n");
+  // 加 BOM，避免 Excel 打开中文列名乱码。
+  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `局域网设备_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  showToast(`已导出 ${devices.length} 台设备`);
+}
+
+async function handleLanCopyAll() {
+  const devices = getFilteredLanDevices();
+  if (!devices.length) {
+    showToast("没有可复制的设备", true);
+    return;
+  }
+
+  const text = devices.map((device) => getLanDeviceClipboardText(device)).join("\r\n");
+  await copyTextToClipboard(text);
+  showToast(`已复制 ${devices.length} 台设备信息`);
 }
 
 function normalizeLanOpenPortEntries(openPorts) {

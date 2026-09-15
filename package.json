@@ -13,7 +13,9 @@
     "prebuild:win:signed": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
     "build:win:signed": "node .\\scripts\\Check-WindowsSigning.js && electron-builder --win --x64 -c.forceCodeSigning=true",
     "icon:build": "powershell -ExecutionPolicy Bypass -File .\\scripts\\Generate-BuildIcon.ps1",
-    "sign:check": "node .\\scripts\\Check-WindowsSigning.js"
+    "sign:check": "node .\\scripts\\Check-WindowsSigning.js",
+    "test:lan": "node .\\scripts\\test-lan-scan.js",
+    "test:lan-ui": "node .\\scripts\\test-lan-ui.js"
   },
   "dependencies": {
     "aedes": "^1.0.2",

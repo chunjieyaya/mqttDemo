@@ -50,6 +50,19 @@ const NETWORK_BATCH_SEND_CONCURRENCY = 32;
 const TCP_BATCH_CONNECT_TIMEOUT = 1800;
 const LAN_PORT_SCAN_TIMEOUT = 300;
 const LAN_SCAN_CACHE_FILE = "lanscanhistory.json";
+// 局域网设备发现：探测超时与端口集。
+// 445/139/135/3389/22/23/80/443/8080/8443/9100/554 覆盖 Windows 主机、路由器、打印机、摄像头等最常见设备；
+// 其中 445/139/135/22/3389 命中即可确认"这是一台电脑或服务器"，即使对方禁用了 ICMP。
+const LAN_ICMP_TIMEOUT_MS = 700;
+const LAN_TCP_PROBE_TIMEOUT = 400;
+const LAN_NAME_RESOLVE_TIMEOUT = 900;
+const LAN_SCAN_CONCURRENCY_MAX = 96;
+const LAN_DEVICE_PROBE_PORTS = [445, 139, 135, 3389, 22, 23, 80, 443, 8080, 8443, 9100, 554];
+const LAN_SCAN_STAGE_LABEL = {
+  probing: "探测中",
+  resolving: "解析名称中",
+  done: "已完成",
+};
 const PROCESS_COMMAND_CACHE_MS = 60 * 1000;
 const MQTT_SERVER_ADMIN_USERNAME = "aopadmin";
 const MQTT_SERVER_ADMIN_PASSWORD = "aopadmin123";
@@ -96,10 +109,21 @@ class MqttService {
       ipRange: "",
       devices: [],
       scannedAt: "",
+      total: 0,
+      completed: 0,
+      percent: 0,
+      gatewayMac: "",
+      probeOptions: {
+        enableIcmp: true,
+        enableTcp: true,
+        resolveName: true,
+      },
     };
     this.mainWindow = null;
     this.isManualDisconnect = false;
     this.activeLanScan = null;
+    // 停止扫描时置位，探测循环在每次任务开始前检查，避免把 254 个地址全部跑完才响应按钮。
+    this.lanScanAbortRequested = false;
   }
 
   // 绑定主窗口引用，后续通过它向渲染进程推送状态和日志。
@@ -172,24 +196,34 @@ class MqttService {
 
   // 读取上次局域网扫描结果，用于界面展示和新设备标记。
   async loadLanScanHistory() {
+    let devices = [];
+    let ipRange = "";
+    let scannedAt = "";
+    let gatewayMac = "";
     try {
       const content = await fsPromises.readFile(this.getLanScanHistoryPath(), "utf8");
       const parsed = JSON.parse(content);
-      this.lanScanState = {
-        ipRange: String(parsed.ipRange || ""),
-        scannedAt: String(parsed.scannedAt || ""),
-        devices: normalizeLanScanDevices(parsed.devices),
-      };
+      ipRange = String(parsed.ipRange || "");
+      scannedAt = String(parsed.scannedAt || "");
+      gatewayMac = String(parsed.gatewayMac || "");
+      devices = normalizeLanScanDevices(parsed.devices);
     } catch (error) {
       if (error.code !== "ENOENT") {
         this.pushSystemLog(`加载局域网扫描结果失败: ${error.message}`);
       }
-      this.lanScanState = {
-        ipRange: "",
-        scannedAt: "",
-        devices: [],
-      };
     }
+
+    // 历史结果只恢复设备列表本身，扫描进度和"扫描中"状态必须复位，否则界面会停在一次不存在的扫描里。
+    this.lanScanState = {
+      ...this.lanScanState,
+      ipRange,
+      scannedAt,
+      gatewayMac,
+      devices,
+      total: devices.length,
+      completed: devices.length,
+      percent: devices.length ? 100 : 0,
+    };
   }
 
   // 保存最近的 MQTT 发布历史，避免历史文件无限增长。
@@ -1973,77 +2007,245 @@ class MqttService {
   }
 
   // 扫描指定 IP 段的局域网设备，并推送进度和最终结果。
-  async scanLan(ipRange) {
+  async scanLan(ipRange, options = {}) {
     if (this.activeLanScan) {
       throw new Error("局域网扫描正在进行中");
     }
 
     const targets = expandIpRange(ipRange);
+    const probeOptions = normalizeLanProbeOptions(options);
     const scanId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     let completed = 0;
     const devices = [];
+    // 设备身份键：优先 MAC，取不到 MAC 的跨网段设备退化为 IP，避免"换 IP 就被判成新设备"。
+    const deviceKey = (device) => (device.mac ? `mac:${device.mac}` : `ip:${device.ip}`);
     const previousDeviceKeys = new Set(this.lanScanState.devices.flatMap((device) => [
       device.mac ? `mac:${device.mac}` : "",
       device.ip ? `ip:${device.ip}` : "",
     ].filter(Boolean)));
 
+    let gatewayMac = "";
+    const refreshGatewayMac = async () => {
+      if (gatewayMac) {
+        return gatewayMac;
+      }
+      const gatewayIp = getDefaultGatewayIp();
+      if (!gatewayIp) {
+        return "";
+      }
+      gatewayMac = (await readArpTable()).get(gatewayIp) || "";
+      return gatewayMac;
+    };
+
+    // ARP 表按时间窗口批量重读：探测动作本身会写入 ARP 缓存，重读才能拿到新出现的设备。
+    let arpTablePromise = null;
+    let arpTableReadAt = 0;
+    const readArpTableCached = () => {
+      const now = Date.now();
+      if (!arpTablePromise || now - arpTableReadAt > 1200) {
+        arpTableReadAt = now;
+        arpTablePromise = readArpTable();
+      }
+      return arpTablePromise;
+    };
+
+    // 同一个 IP 可能被推送两次（第二次补上 MAC），用索引原地更新而不是产生重复卡片。
+    const deviceIndex = new Map();
+    const pushDevice = (device) => {
+      const key = deviceKey(device);
+      const existingIndex = deviceIndex.get(key);
+      if (existingIndex === undefined) {
+        deviceIndex.set(key, devices.length);
+        devices.push(device);
+        return true;
+      }
+
+      devices[existingIndex] = { ...devices[existingIndex], ...device };
+      return false;
+    };
+
+    // 设备结果统一经过规范化，保证推给前端的字段总是完整的。
+    const emitProgress = (isScanning) => {
+      const sortedDevices = normalizeLanScanDevices(sortLanScanDevices(devices));
+      this.sendToRenderer("lan-scan:progress", {
+        scanId,
+        ipRange,
+        total: targets.length,
+        completed,
+        percent: targets.length ? Math.round((completed / targets.length) * 100) : 0,
+        devices: sortedDevices,
+        isScanning,
+        stage: isScanning ? "probing" : "done",
+        gatewayMac,
+        probeOptions,
+      });
+      return sortedDevices;
+    };
+
     this.activeLanScan = scanId;
-    this.sendToRenderer("lan-scan:progress", {
-      scanId,
-      ipRange,
-      total: targets.length,
-      completed,
-      percent: 0,
-      devices: [],
-      isScanning: true,
-    });
+    this.lanScanAbortRequested = false;
+    emitProgress(true);
 
     try {
-      await runConcurrent(targets, LAN_SCAN_CONCURRENCY, async (ip) => {
-        const device = await scanLanHost(ip);
-        completed += 1;
+      const concurrency = Math.min(
+        LAN_SCAN_CONCURRENCY_MAX,
+        Math.max(LAN_SCAN_CONCURRENCY, Number(options.concurrency) || LAN_SCAN_CONCURRENCY)
+      );
 
+      await runConcurrent(targets, concurrency, async (ip) => {
+        if (this.lanScanAbortRequested || this.activeLanScan !== scanId) {
+          return;
+        }
+
+        let device = null;
+        try {
+          device = await probeLanHost(ip, probeOptions, await readArpTableCached(), options.ports);
+        } catch (error) {
+          // 单个地址探测失败不能中断整轮扫描，否则一台异常设备会让后面的地址全部漏掉。
+          console.error(`探测 ${ip} 失败:`, error?.message || error);
+        }
+
+        completed += 1;
+        let hasNewDevice = false;
         if (device) {
-          devices.push({
+          // ARP 表通常比端口探测慢一拍，这里再确认一次，尽量让卡片一出现就带 MAC。
+          if (!device.mac) {
+            const lateMac = (await readArpTableCached()).get(ip);
+            if (lateMac) {
+              device = {
+                ...device,
+                mac: lateMac,
+                vendor: lookupMacVendor(lateMac),
+                macSource: "arp",
+                sources: [...new Set([...device.sources, "arp"])],
+                type: guessLanDeviceType(device.hostname, lateMac, ip, lookupMacVendor(lateMac), device.openPorts),
+              };
+            } else {
+              await refreshGatewayMac();
+            }
+          }
+
+          hasNewDevice = pushDevice({
             ...device,
-            isNew: !previousDeviceKeys.has(`mac:${device.mac}`) && !previousDeviceKeys.has(`ip:${device.ip}`),
+            isNew: !previousDeviceKeys.has(deviceKey(device)) && !previousDeviceKeys.has(`ip:${device.ip}`),
+            discoveredAt: new Date().toISOString(),
+            openPorts: normalizeLanOpenPortEntries(device.openPorts),
+            portStatus: "",
+            scanPort: "",
           });
         }
 
-        // 扫描主机较多时控制进度推送频率，避免 UI 被 IPC 刷屏。
-        if (device || completed === targets.length || completed % 8 === 0) {
-          this.sendToRenderer("lan-scan:progress", {
-            scanId,
-            ipRange,
-            total: targets.length,
-            completed,
-            percent: Math.round((completed / targets.length) * 100),
-            devices: sortLanScanDevices(devices),
-            isScanning: completed < targets.length,
-          });
+        // 发现新设备时立即推送，卡片能边扫边出现；纯进度更新按 8 个地址节流，避免 IPC 刷屏。
+        if (hasNewDevice || completed === targets.length || completed % 8 === 0) {
+          emitProgress(completed < targets.length);
         }
       });
 
+      const aborted = this.lanScanAbortRequested;
+      const sortedDevices = normalizeLanScanDevices(sortLanScanDevices(devices));
       this.lanScanState = {
+        ...this.lanScanState,
         ipRange,
         scannedAt: new Date().toISOString(),
-        devices: sortLanScanDevices(devices),
+        devices: sortedDevices,
+        total: targets.length,
+        completed,
+        percent: targets.length ? Math.round((completed / targets.length) * 100) : 0,
+        gatewayMac,
+        probeOptions,
       };
       await this.saveLanScanHistory();
 
       const payload = {
         ...this.lanScanState,
-        total: targets.length,
-        completed: targets.length,
-        percent: 100,
         isScanning: false,
+        aborted,
+        stage: "done",
       };
       this.sendToRenderer("lan-scan:done", payload);
       this.emitState();
       return payload;
     } finally {
       this.activeLanScan = null;
+      this.lanScanAbortRequested = false;
     }
+  }
+
+  // 停止正在进行的局域网扫描：探测循环会在下一个地址开始前退出。
+  stopLanScan() {
+    if (!this.activeLanScan) {
+      return { ok: false, message: "当前没有正在进行的扫描" };
+    }
+
+    this.lanScanAbortRequested = true;
+    // 立刻把"扫描已停止"推给前端，避免用户在等待剩余探测任务结束时以为按钮没生效。
+    const currentState = this.getState();
+    this.sendToRenderer("lan-scan:progress", {
+      ...currentState.lanScan,
+      isScanning: false,
+      stage: "done",
+    });
+    return { ok: true };
+  }
+
+  // 对单台设备重新探测一次，用于设备列表上的"重测"按钮。
+  async pingLanHost(ip) {
+    const targetIp = String(ip || "").trim();
+    if (!targetIp) {
+      throw new Error("缺少需要探测的 IP 地址");
+    }
+
+    const device = await probeLanHost(targetIp, this.lanScanState.probeOptions, await readArpTable());
+    const existingIndex = this.lanScanState.devices.findIndex((item) => item.ip === targetIp);
+    const existing = existingIndex >= 0 ? this.lanScanState.devices[existingIndex] : null;
+
+    if (!device) {
+      if (existingIndex >= 0) {
+        // 探测失败时标记为离线并保留历史信息，让用户看到"这台设备掉线了"而不是凭空消失。
+        this.lanScanState.devices[existingIndex] = {
+          ...existing,
+          online: false,
+          latencyMs: null,
+          sources: [],
+          lastSeen: existing.lastSeen || existing.discoveredAt || "",
+        };
+      }
+      this.emitState();
+      return { ok: true, online: false, device: existing || null };
+    }
+
+    const merged = normalizeLanScanDevices([{
+      ...(existing || {}),
+      ...device,
+      // 指定端口扫描结果属于用户数据，重测时不覆盖。
+      openPorts: existing?.openPorts || device.openPorts,
+      portStatus: existing?.portStatus || "",
+      scanPort: existing?.scanPort || "",
+      discoveredAt: existing?.discoveredAt || new Date().toISOString(),
+      isNew: existing?.isNew ?? false,
+      lastSeen: new Date().toISOString(),
+    }])[0];
+
+    if (!merged) {
+      // 规范化后为空说明探测结果缺少 IP，属于异常情况，直接返回探测结果不写状态。
+      return { ok: true, online: Boolean(device.online), device: null };
+    }
+
+    if (existingIndex >= 0) {
+      this.lanScanState.devices[existingIndex] = merged;
+    } else {
+      this.lanScanState.devices = normalizeLanScanDevices([...this.lanScanState.devices, merged]);
+    }
+
+    if (!merged.mac) {
+      const gatewayIp = getDefaultGatewayIp();
+      const defaultGatewayMac = gatewayIp ? (await readArpTable()).get(gatewayIp) || "" : "";
+      this.lanScanState.gatewayMac = this.lanScanState.gatewayMac || defaultGatewayMac;
+    }
+
+    await this.saveLanScanHistory();
+    this.emitState();
+    return { ok: true, online: merged.online, device: merged };
   }
 }
 
@@ -2433,17 +2635,28 @@ function normalizeLanScanDevices(devices) {
     .filter((item) => item && typeof item === "object")
     .map((item) => {
       const openPorts = normalizeLanOpenPortEntries(item.openPorts);
+      const mac = normalizeMacAddress(item.mac);
 
       return {
-        hostname: String(item.hostname || "未解析"),
+        hostname: sanitizeResolvedHostname(item.hostname) || "未解析",
         type: String(item.type || "未知设备"),
         ip: String(item.ip || ""),
-        mac: String(item.mac || ""),
+        mac,
+        // 厂商由 MAC 的 OUI 前缀推导，旧缓存没有这个字段时按 MAC 现算一次。
+        vendor: String(item.vendor || "") || lookupMacVendor(mac),
         isNew: Boolean(item.isNew),
         discoveredAt: String(item.discoveredAt || ""),
         openPorts,
         portStatus: String(item.portStatus || ""),
         scanPort: String(item.scanPort ?? ""),
+        // 以下为设备发现新增字段；旧 lanscanhistory.json 缺少时按"在线但无延迟"回退，保证历史结果仍可读。
+        online: item.online === undefined ? true : Boolean(item.online),
+        latencyMs: Number.isFinite(Number(item.latencyMs)) ? Number(item.latencyMs) : null,
+        sources: Array.isArray(item.sources) ? item.sources.map((source) => String(source)).filter(Boolean) : [],
+        macVisible: item.macVisible === undefined ? Boolean(mac) : Boolean(item.macVisible),
+        macSource: String(item.macSource || (mac ? "arp" : "")),
+        lastSeen: String(item.lastSeen || ""),
+        nameSource: String(item.nameSource || ""),
       };
     })
     .filter((item) => item.ip));
@@ -2494,12 +2707,31 @@ function normalizeMessageType(value, fallback = 0) {
   return Number.isInteger(type) && type >= 0 && type <= 4 ? type : fallback;
 }
 
-// 展开 IP 段表达式，支持完整终止 IP 或最后一段数字写法。
+// 展开 IP 段表达式，支持完整终止 IP、最后一段数字写法和 CIDR 三种写法。
 function expandIpRange(input) {
   const text = String(input || "").trim();
+
+  // CIDR 写法（例如 192.168.1.0/24）更贴近网管习惯，内部换算成起止地址后走同一套逻辑。
+  const cidrMatch = text.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*\/\s*(\d{1,2})$/);
+  if (cidrMatch) {
+    const base = ipv4ToNumber(cidrMatch[1]);
+    const prefix = Number.parseInt(cidrMatch[2], 10);
+    if (base === null || !Number.isInteger(prefix) || prefix < 8 || prefix > 32) {
+      throw new Error("CIDR 格式错误，例如：192.168.1.0/24");
+    }
+
+    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+    // /31、/32 属于点对点或单主机，不做网络号/广播地址裁剪，避免把可用地址算没了。
+    const start = (base & mask) >>> 0;
+    const end = (start | (~mask >>> 0)) >>> 0;
+    const hostStart = prefix <= 30 ? start + 1 : start;
+    const hostEnd = prefix <= 30 ? end - 1 : end;
+    return buildLanScanTargets(hostStart, hostEnd);
+  }
+
   const match = text.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(?:(\d{1,3}(?:\.\d{1,3}){3})|(\d{1,3}))$/);
   if (!match) {
-    throw new Error("IP 段格式错误，例如：10.0.3.1-10.0.3.254");
+    throw new Error("IP 段格式错误，例如：10.0.3.1-10.0.3.254 或 192.168.1.0/24");
   }
 
   const startIp = match[1];
@@ -2508,6 +2740,15 @@ function expandIpRange(input) {
   const end = ipv4ToNumber(endIp);
 
   if (start === null || end === null || end < start) {
+    throw new Error("IP 段范围无效");
+  }
+
+  return buildLanScanTargets(start, end);
+}
+
+// 把起止地址展开成待扫描 IP 列表，并统一执行数量上限校验。
+function buildLanScanTargets(start, end) {
+  if (end < start) {
     throw new Error("IP 段范围无效");
   }
 
@@ -2621,50 +2862,102 @@ function checkUdpPortOpen(ip, port) {
   });
 }
 
-// 扫描单个局域网主机，尝试获取主机名、MAC 和设备类型。
-async function scanLanHost(ip) {
+// 扫描单个局域网主机：并发多种探测手段，任意一路命中即认定为在线设备。
+// 只依赖 ICMP 会漏掉"禁 Ping 但 445/3389 开着"的 Windows 主机，因此这里把 TCP 端口探测和 ARP 表作为补充证据。
+async function probeLanHost(ip, options = {}, arpTable = new Map(), portFilter = null) {
+  const probeOptions = normalizeLanProbeOptions(options);
   const localEntry = getLocalIPv4Entry(ip);
   if (localEntry) {
     // 本机 IP 通常不会出现在本机 ARP 表里，直接从网卡信息补齐，避免扫描结果漏掉本机。
-    const hostname = os.hostname() || "本机";
     return {
-      hostname,
+      hostname: os.hostname() || "本机",
       type: "本机",
       ip: localEntry.address,
       mac: localEntry.mac,
-      isNew: true,
-      discoveredAt: new Date().toISOString(),
+      vendor: lookupMacVendor(localEntry.mac),
+      online: true,
+      latencyMs: 0,
+      sources: ["local"],
+      arpMac: localEntry.mac,
+      macSource: "iface",
+      nameSource: "system",
+      openPorts: [],
+      lastSeen: new Date().toISOString(),
     };
   }
 
-  await pingHost(ip);
-  const mac = await getArpMac(ip);
-  if (!mac) {
+  const probeTasks = [arpTable.get(ip) || Promise.resolve("")];
+  if (probeOptions.enableIcmp) {
+    probeTasks.push(pingHostLatency(ip));
+  }
+  if (probeOptions.enableTcp) {
+    // 端口扫描页需要指定端口的结果，普通设备发现走默认端口集；两者复用同一套探测代码。
+    probeTasks.push(probeHostPorts(ip, portFilter || LAN_DEVICE_PROBE_PORTS));
+  }
+
+  const [mac, pingResult, portResult] = await Promise.all(probeTasks);
+  const openPorts = portResult?.openPorts || [];
+  const sources = [];
+  if (pingResult?.reachable) {
+    sources.push("icmp");
+  }
+  for (const port of openPorts) {
+    sources.push(`tcp:${port}`);
+  }
+  if (mac) {
+    sources.push("arp");
+  }
+
+  // "在线"只认主动响应（ICMP 或端口开放）。
+  // 仅有 ARP 记录说明这台设备最近有过通信，不足以判定当前在线，但它确实是局域网内的设备，
+  // 所以仍然收录（用户要的是"所有设备都能看到"），由前端以离线态展示，并保留 MAC 用于盘点。
+  const online = Boolean(pingResult?.reachable) || openPorts.length > 0;
+  if (!online && !mac) {
     return null;
   }
 
-  const hostname = await reverseLookupHostname(ip);
+  let hostname = "";
+  let nameSource = "";
+  if (probeOptions.resolveName) {
+    const netbiosName = await resolveNetbiosName(ip);
+    if (netbiosName) {
+      hostname = netbiosName;
+      nameSource = "netbios";
+    } else {
+      const dnsName = await reverseLookupHostname(ip);
+      if (dnsName) {
+        hostname = dnsName;
+        nameSource = "dns";
+      }
+    }
+  }
+
   return {
-    hostname: hostname || "未解析",
-    type: guessLanDeviceType(hostname, mac, ip),
+    // 名称解析失败时先用 IP 占位，前端以"未命名设备"呈现，比直接显示"未解析"更好理解。
+    hostname: hostname || ip,
+    type: guessLanDeviceType(hostname, mac, ip, lookupMacVendor(mac), openPorts),
     ip,
     mac,
-    isNew: true,
-    discoveredAt: new Date().toISOString(),
+    vendor: lookupMacVendor(mac),
+    online,
+    latencyMs: pingResult?.reachable ? pingResult.latencyMs : null,
+    sources,
+    arpMac: mac,
+    macSource: mac ? "arp" : "",
+    nameSource,
+    openPorts,
+    lastSeen: new Date().toISOString(),
   };
 }
 
-// 对目标主机发起一次 Ping，用于触发 ARP 记录。
-async function pingHost(ip) {
-  const args = process.platform === "win32"
-    ? ["-n", "1", "-w", "450", ip]
-    : ["-c", "1", "-W", "1", ip];
-
-  try {
-    await execFileAsync("ping", args, 1200);
-  } catch {
-    // 有些设备禁 ICMP，但同网段 ARP 仍可能留下记录，后续继续查 ARP 表。
-  }
+// 规范化设备发现探测选项，缺省时保持"ICMP + 端口探测 + 名称解析"全开。
+function normalizeLanProbeOptions(options = {}) {
+  const source = options && typeof options === "object" ? options : {};
+  return {
+    enableIcmp: source.enableIcmp === undefined ? true : Boolean(source.enableIcmp),
+    enableTcp: source.enableTcp === undefined ? true : Boolean(source.enableTcp),
+    resolveName: source.resolveName === undefined ? true : Boolean(source.resolveName),
+  };
 }
 
 // 检测目标主机是否可 Ping 通，并尽量解析延迟。
@@ -2743,10 +3036,355 @@ async function getArpMac(ip) {
 async function reverseLookupHostname(ip) {
   try {
     const names = await dns.reverse(ip);
-    return names[0] || "";
+    return sanitizeResolvedHostname(names[0] || "");
   } catch {
     return "";
   }
+}
+
+// 过滤反向 DNS 的噪声结果。
+// 很多路由器对内网私有地址会返回 "bogon"（RFC 1918 里"非公网地址"的俗称），
+// 把它当设备名会让列表里出现一堆毫无意义的 "bogon"，此时按"未命名设备"处理更准确。
+function sanitizeResolvedHostname(name) {
+  const value = String(name || "").trim();
+  if (!value) {
+    return "";
+  }
+
+  const noisePattern = /^(bogon|localhost|localdomain|unknown|unknown-host|no-ptr|noptr|none|-+)$/i;
+  if (noisePattern.test(value)) {
+    return "";
+  }
+
+  // 纯数字或点分地址形态的"主机名"同样没有信息量。
+  if (/^\d+(\.\d+){3}$/.test(value)) {
+    return "";
+  }
+
+  return value;
+}
+
+// 探测目标主机是否响应 ICMP，并尽量解析出延迟。
+async function pingHostLatency(ip) {
+  const args = process.platform === "win32"
+    ? ["-n", "1", "-w", String(LAN_ICMP_TIMEOUT_MS), ip]
+    : ["-c", "1", "-W", "1", ip];
+
+  const startedAt = Date.now();
+  try {
+    const { stdout } = await execFileAsync("ping", args, LAN_ICMP_TIMEOUT_MS + 800);
+    return {
+      reachable: true,
+      // 部分系统语言下解析不到 time= 字段，用进程耗时兜底，避免延迟列空白。
+      latencyMs: parsePingLatencyMs(stdout) ?? Math.max(1, Date.now() - startedAt),
+    };
+  } catch {
+    return { reachable: false, latencyMs: null };
+  }
+}
+
+// 并发探测一组 TCP 端口，用于在 ICMP 被禁用时仍然识别出在线设备。
+async function probeHostPorts(ip, ports) {
+  const openPorts = [];
+  await runConcurrent(ports, Math.min(6, ports.length), async (port) => {
+    if (await checkTcpPortOpen(ip, port)) {
+      openPorts.push(port);
+    }
+  });
+
+  return { openPorts: openPorts.sort((left, right) => left - right) };
+}
+
+// 读取一次系统 ARP 表并解析成 ip -> mac 映射。
+// 逐 IP 调用 arp 在 /24 网段会产生 254 次进程调用，整表读取一次即可拿到全部同网段记录。
+async function readArpTable() {
+  const table = new Map();
+  try {
+    const { stdout } = await execFileAsync("arp", ["-a"], 2500);
+    for (const line of String(stdout || "").split(/\r?\n/)) {
+      const match = line.match(/^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-f]{2}(?:[:-][0-9a-f]{2}){5})\s+/i);
+      if (!match) {
+        continue;
+      }
+
+      const mac = normalizeMacAddress(match[2]);
+      if (mac) {
+        table.set(match[1], mac);
+      }
+    }
+  } catch {
+    // ARP 表读取失败不影响其它探测手段，后续按"MAC 不可见"展示。
+  }
+
+  return table;
+}
+
+// 查询默认网关地址，用于向用户解释跨网段设备的 MAC 为什么拿不到。
+function getDefaultGatewayIp() {
+  const entries = getLocalIPv4Entries();
+  if (!entries.length) {
+    return "";
+  }
+
+  // 用本机网段推断最常见的网关地址（.1 和 .254），避免引入额外的系统查询命令。
+  const first = entries[0].address;
+  if (!first.includes(".")) {
+    return "";
+  }
+
+  return `${first.split(".").slice(0, 3).join(".")}.1`;
+}
+
+// 内置常见 OUI 前缀表，用 MAC 反推厂商，仅用于展示，未命中时不猜测。
+const MAC_OUI_VENDOR_TABLE = [
+  ["000C29", "VMware"], ["005056", "VMware"], ["00155D", "Microsoft Hyper-V"],
+  ["080027", "Oracle VirtualBox"], ["525400", "QEMU/KVM 虚拟网卡"],
+  ["001C42", "Parallels"], ["00163E", "Xen 虚拟网卡"],
+  ["001B21", "Intel"], ["001E67", "Intel"], ["0024D7", "Intel"], ["3C970E", "Intel"],
+  ["4C3488", "Intel"], ["5CE0C5", "Intel"], ["7C7A91", "Intel"], ["8C1645", "Intel"],
+  ["9CB6D0", "Intel"], ["A0A8CD", "Intel"], ["AC7BA1", "Intel"], ["D8FC93", "Intel"],
+  ["E4A471", "Intel"], ["F8B156", "Intel"], ["34E12D", "Intel"], ["3C58C2", "Intel"],
+  ["001E37", "Hewlett Packard"], ["0025B3", "Hewlett Packard"], ["3C4A92", "Hewlett Packard"],
+  ["3CD92B", "Hewlett Packard"], ["6CC217", "Hewlett Packard"], ["9457A5", "Hewlett Packard"],
+  ["B0A5A9", "Hewlett Packard"], ["D48564", "Hewlett Packard"], ["E4115B", "Hewlett Packard"],
+  ["001676", "Dell"], ["002219", "Dell"], ["0024E8", "Dell"], ["18A99B", "Dell"],
+  ["1866DA", "Dell"], ["44A842", "Dell"], ["5CF9DD", "Dell"], ["782BCB", "Dell"],
+  ["848F69", "Dell"], ["A41F72", "Dell"], ["B88584", "Dell"], ["D4BED9", "Dell"],
+  ["E0DB55", "Dell"], ["F8BC12", "Dell"], ["A45E60", "Dell"], ["D067E5", "Dell"], ["F04DA2", "Dell"],
+  ["001A8C", "Lenovo"], ["0021CC", "Lenovo"], ["00259C", "Lenovo"], ["0894EF", "Lenovo"],
+  ["3C9180", "Lenovo"], ["54EE75", "Lenovo"], ["6C5AB0", "Lenovo"], ["74E543", "Lenovo"],
+  ["A48CDB", "Lenovo"], ["C85B76", "Lenovo"], ["E86A64", "Lenovo"],
+  ["0022FB", "ASUSTek"], ["002618", "ASUSTek"], ["08606E", "ASUSTek"], ["107B44", "ASUSTek"],
+  ["1C872C", "ASUSTek"], ["2C56DC", "ASUSTek"], ["305A3A", "ASUSTek"], ["40167E", "ASUSTek"],
+  ["50465D", "ASUSTek"], ["704D7B", "ASUSTek"], ["9C5C8E", "ASUSTek"], ["AC220B", "ASUSTek"],
+  ["BCEE7B", "ASUSTek"], ["D850E6", "ASUSTek"], ["F832E4", "ASUSTek"],
+  ["001E10", "Huawei"], ["00259E", "Huawei"], ["002B0E", "Huawei"], ["04BD70", "Huawei"],
+  ["0C96BF", "Huawei"], ["10474B", "Huawei"], ["28E34E", "Huawei"], ["34CDBE", "Huawei"],
+  ["3CDFBD", "Huawei"], ["48DB50", "Huawei"], ["5CA86A", "Huawei"], ["70723C", "Huawei"],
+  ["781DBA", "Huawei"], ["84A8E4", "Huawei"], ["9C28EF", "Huawei"], ["C81FBE", "Huawei"],
+  ["DC094C", "Huawei"], ["E0247F", "Huawei"], ["F8E811", "Huawei"],
+  ["0022AA", "H3C/新华三"], ["002389", "H3C/新华三"], ["3C8C40", "H3C/新华三"],
+  ["5CDD70", "H3C/新华三"], ["70F96D", "H3C/新华三"], ["B4A382", "H3C/新华三"],
+  ["C4CAD9", "H3C/新华三"], ["F4E3FB", "H3C/新华三"],
+  ["001D0F", "TP-Link"], ["002127", "TP-Link"], ["002719", "TP-Link"], ["14CC20", "TP-Link"],
+  ["1C61B4", "TP-Link"], ["3C46D8", "TP-Link"], ["50C7BF", "TP-Link"], ["54C80F", "TP-Link"],
+  ["60E327", "TP-Link"], ["6466B3", "TP-Link"], ["74DA88", "TP-Link"], ["94D9B3", "TP-Link"],
+  ["A42BB0", "TP-Link"], ["B0958E", "TP-Link"], ["C006C3", "TP-Link"], ["D8CEC8", "TP-Link"],
+  ["EC086B", "TP-Link"], ["F4F26D", "TP-Link"], ["F81A67", "TP-Link"],
+  ["001A79", "TP-Link (企业级)"], ["0009B0", "Onkyo"],
+  ["001CB3", "Apple"], ["002332", "Apple"], ["00236C", "Apple"],
+  ["002500", "Apple"], ["002608", "Apple"], ["041E64", "Apple"], ["04489A", "Apple"],
+  ["086D41", "Apple"], ["0C3021", "Apple"], ["1093E9", "Apple"], ["18AF61", "Apple"],
+  ["28CFDA", "Apple"], ["3451C9", "Apple"], ["3C0754", "Apple"], ["40D32D", "Apple"],
+  ["44D884", "Apple"], ["4C8D79", "Apple"], ["5855CA", "Apple"], ["60FACD", "Apple"],
+  ["6C4008", "Apple"], ["70DEE2", "Apple"], ["7CD1C3", "Apple"], ["8863DF", "Apple"],
+  ["8C8590", "Apple"], ["9801A7", "Apple"], ["A4C361", "Apple"], ["AC87A3", "Apple"],
+  ["B065BD", "Apple"], ["B8C75D", "Apple"], ["C82A14", "Apple"], ["D02598", "Apple"],
+  ["DC2B2A", "Apple"], ["E0F847", "Apple"], ["F0DBF8", "Apple"], ["F45C89", "Apple"],
+  ["0017C8", "Kyocera"], ["001E0B", "Canon"], ["00248C", "Canon"], ["2C9EF4", "Canon"],
+  ["3C2AF4", "Canon"], ["888717", "Canon"], ["F48139", "Canon"],
+  ["001811", "HP 打印机"], ["0021B7", "Lexmark"], ["0026AB", "Seiko Epson"],
+  ["44D244", "Seiko Epson"], ["64EB8C", "Seiko Epson"],
+  ["A4EE57", "Seiko Epson"], ["AC1826", "Seiko Epson"],
+  ["001B2F", "NETGEAR"], ["0024B2", "NETGEAR"], ["20E52A", "NETGEAR"], ["2C3033", "NETGEAR"],
+  ["3894ED", "NETGEAR"], ["44944A", "NETGEAR"], ["6CB0CE", "NETGEAR"], ["9C3DCF", "NETGEAR"],
+  ["A040A0", "NETGEAR"], ["B03956", "NETGEAR"], ["C40415", "NETGEAR"], ["E091F5", "NETGEAR"],
+  ["001C10", "Cisco-Linksys"], ["002129", "Cisco-Linksys"], ["48F8B3", "Cisco-Linksys"],
+  ["00000C", "Cisco"], ["001A2F", "Cisco"], ["002290", "Cisco"], ["0023EA", "Cisco"],
+  ["3C0E23", "Cisco"], ["58971E", "Cisco"], ["6C416A", "Cisco"], ["A0ECF9", "Cisco"],
+  ["001CB3", "Xiaomi"], ["009EC8", "Xiaomi"], ["0C1DAF", "Xiaomi"], ["102AB3", "Xiaomi"],
+  ["185936", "Xiaomi"], ["20828C", "Xiaomi"], ["286C07", "Xiaomi"], ["3C4781", "Xiaomi"],
+  ["F0B429", "Xiaomi"], ["F8A45F", "Xiaomi"],
+  ["001CDF", "Belkin"], ["08863B", "Belkin"], ["944452", "Belkin"], ["B4750E", "Belkin"],
+  ["0013EF", "D-Link"], ["0015E9", "D-Link"], ["001B11", "D-Link"], ["14D64D", "D-Link"],
+  ["1CBDB9", "D-Link"], ["340804", "D-Link"], ["5CD998", "D-Link"], ["78321B", "D-Link"],
+  ["84C9B2", "D-Link"], ["B8A386", "D-Link"], ["C8BE19", "D-Link"], ["CCB255", "D-Link"],
+  ["00156D", "Ubiquiti"], ["002722", "Ubiquiti"], ["0418D6", "Ubiquiti"], ["24A43C", "Ubiquiti"],
+  ["44D9E7", "Ubiquiti"], ["687251", "Ubiquiti"], ["74ACB9", "Ubiquiti"], ["788A20", "Ubiquiti"],
+  ["802AA8", "Ubiquiti"], ["B4FBE4", "Ubiquiti"], ["DC9FDB", "Ubiquiti"], ["E063DA", "Ubiquiti"],
+  ["F09FC2", "Ubiquiti"], ["FCECDA", "Ubiquiti"],
+  ["001217", "Cisco Meraki"], ["881544", "Cisco Meraki"], ["E0CBBC", "Cisco Meraki"],
+  ["0013A9", "Sony"], ["080046", "Sony"], ["30F9ED", "Sony"], ["78843C", "Sony"],
+  ["A0E453", "Sony"], ["FC0FE6", "Sony"],
+  ["002454", "Samsung"], ["002637", "Samsung"], ["08D42B", "Samsung"], ["1077B1", "Samsung"],
+  ["1C5A3E", "Samsung"], ["2C440B", "Samsung"], ["38AA3C", "Samsung"], ["5001BB", "Samsung"],
+  ["5C0A5B", "Samsung"], ["78471D", "Samsung"], ["8425DB", "Samsung"], ["943BB0", "Samsung"],
+  ["B0DF3A", "Samsung"], ["C8BA94", "Samsung"], ["E8508B", "Samsung"], ["F409D8", "Samsung"],
+  ["0024E4", "Withings"], ["00E04C", "Realtek"], ["52540A", "QEMU"],
+  ["001CC4", "HP 服务器"], ["003048", "Super Micro"],
+  ["0CC47A", "Super Micro"], ["3CE1A1", "Super Micro"], ["AC1F6B", "Super Micro"],
+  ["001B78", "Hikvision"], ["04495C", "Hikvision"], ["18682D", "Hikvision"],
+  ["2857A9", "Hikvision"], ["4419B6", "Hikvision"], ["4C3C16", "Hikvision"],
+  ["54C4A9", "Hikvision"], ["58BB1C", "Hikvision"], ["A41437", "Hikvision"],
+  ["BC0F9A", "Hikvision"], ["C0562D", "Hikvision"], ["C4B5E4", "Hikvision"],
+  ["E0CA3C", "Hikvision"], ["F4AFE7", "Hikvision"],
+  ["001C3F", "Dahua"], ["0898B9", "Dahua"], ["3C1160", "Dahua"], ["4C11BF", "Dahua"],
+  ["6C1C71", "Dahua"], ["9002A9", "Dahua"], ["9C144D", "Dahua"],
+  ["BC325F", "Dahua"], ["E0508B", "Dahua"], ["E4246C", "Dahua"],
+  ["000FE2", "Hangzhou H3C"], ["001122", "Cimsys"],
+  ["0011D8", "ASUSTek Computer"], ["001FC6", "ASUSTek Computer"],
+  ["0026 5A", "Dell"], ["D067E5", "Dell"], ["F04DA2", "Dell"],
+  ["608334", "Huawei Device"], ["D0577B", "Huawei Device"],
+  ["000D3A", "Microsoft"], ["0017FA", "Microsoft"], ["001DD8", "Microsoft"],
+  ["281878", "Microsoft"], ["485073", "Microsoft"], ["58AC78", "Microsoft"],
+  ["7C1E52", "Microsoft"], ["C83F26", "Microsoft"], ["DCB4C4", "Microsoft"],
+  ["00155D", "Microsoft Hyper-V"], ["0003FF", "Microsoft Virtual PC"],
+  // 02 开头属于本地管理地址（手机热点、隐私 MAC、虚拟网卡常见），单独标注避免误判为某厂商设备。
+  ["02", "本地管理地址（随机 MAC）"],
+];
+
+// OUI 前缀索引，避免每次查询都遍历表。
+const MAC_VENDOR_INDEX = (() => {
+  const index = new Map();
+  for (const [prefix, vendor] of MAC_OUI_VENDOR_TABLE) {
+    const key = String(prefix).replace(/[^0-9a-f]/gi, "").toUpperCase();
+    if (key.length >= 2 && !index.has(key)) {
+      index.set(key, vendor);
+    }
+  }
+  return index;
+})();
+
+// 根据 MAC 的 OUI 前缀推导厂商；未命中或参数不合法时返回空字符串。
+function lookupMacVendor(mac) {
+  const normalized = normalizeMacAddress(mac).replace(/:/g, "");
+  if (normalized.length < 6) {
+    return "";
+  }
+
+  // 先按 6 位 OUI 精确匹配，再退到前 2 位判断虚拟/随机地址。
+  return MAC_VENDOR_INDEX.get(normalized.slice(0, 6)) || MAC_VENDOR_INDEX.get(normalized.slice(0, 2)) || "";
+}
+
+// 通过 NetBIOS 名称服务（UDP 137）查询主机名。
+// Windows 主机的反向 DNS 往往查不到，但 NetBIOS 名称几乎总能拿到，是名称解析的首选手段。
+function resolveNetbiosName(ip) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const socket = dgram.createSocket("udp4");
+
+    const finish = (name) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      socket.removeAllListeners();
+      try {
+        socket.close();
+      } catch {
+        // socket 已关闭时忽略。
+      }
+      resolve(name);
+    };
+
+    const timer = setTimeout(() => finish(""), LAN_NAME_RESOLVE_TIMEOUT);
+
+    socket.once("message", (message) => {
+      clearTimeout(timer);
+      finish(parseNetbiosResponse(message));
+    });
+    socket.once("error", () => {
+      clearTimeout(timer);
+      finish("");
+    });
+
+    socket.send(buildNetbiosQuery(), 137, ip, (error) => {
+      if (error) {
+        clearTimeout(timer);
+        finish("");
+      }
+    });
+  });
+}
+
+// 构造 NetBIOS 名称查询报文：询问该主机的所有已注册名称（通配符 *）。
+function buildNetbiosQuery() {
+  const transactionId = crypto.randomBytes(2);
+  const header = Buffer.alloc(12);
+  transactionId.copy(header, 0);
+  header.writeUInt16BE(0x0000, 2); // 标准查询
+  header.writeUInt16BE(1, 4); // 1 个问题
+  header.writeUInt16BE(0, 6);
+  header.writeUInt16BE(0, 8);
+  header.writeUInt16BE(0, 10);
+
+  // NetBIOS 名称按半字节编码，'*' 补零后得到固定的 CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA。
+  const question = Buffer.concat([
+    Buffer.from([0x20]),
+    Buffer.from("CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "ascii"),
+    Buffer.from([0x00]),
+    Buffer.from([0x00, 0x21]), // NBSTAT
+    Buffer.from([0x00, 0x01]), // IN
+  ]);
+
+  return Buffer.concat([header, question]);
+}
+
+// 解析 NetBIOS 名称响应，优先取唯一名称（<00>），其次取工作组/其它已注册名称。
+function parseNetbiosResponse(message) {
+  const buffer = Buffer.isBuffer(message) ? message : Buffer.from(message || []);
+  if (buffer.length < 12) {
+    return "";
+  }
+
+  const questionCount = buffer.readUInt16BE(4);
+  const answerCount = buffer.readUInt16BE(6);
+  if (answerCount < 1) {
+    return "";
+  }
+
+  // 跳过问题区（名称 + type + class）。
+  let offset = 12;
+  for (let index = 0; index < questionCount; index += 1) {
+    while (offset < buffer.length && buffer[offset] !== 0) {
+      offset += buffer[offset] + 1;
+    }
+    offset += 5;
+  }
+
+  if (offset + 12 > buffer.length) {
+    return "";
+  }
+
+  // 答案区固定结构：名称指针 + type + class + TTL + RDLENGTH，其后是 NBSTAT 的名称数组。
+  offset += 2 + 2 + 2 + 4;
+  const dataLength = buffer.readUInt16BE(offset);
+  offset += 2;
+  if (dataLength < 1 || offset + dataLength > buffer.length) {
+    return "";
+  }
+
+  const nameCount = buffer[offset];
+  offset += 1;
+
+  let fallback = "";
+  for (let index = 0; index < nameCount; index += 1) {
+    const entryOffset = offset + index * 18;
+    if (entryOffset + 18 > buffer.length) {
+      break;
+    }
+
+    const rawName = buffer.subarray(entryOffset, entryOffset + 15).toString("ascii").replace(/\0.*$/, "").trim();
+    const suffix = buffer[entryOffset + 15];
+    const flags = buffer.readUInt16BE(entryOffset + 16);
+    const isGroup = (flags & 0x8000) !== 0;
+
+    if (!rawName || rawName === "*" || rawName.startsWith("\u0001\u0002")) {
+      continue;
+    }
+
+    if (suffix === 0x00 && !isGroup) {
+      // <00> 唯一名称就是主机名，直接返回。
+      return rawName;
+    }
+
+    if ((suffix === 0x20 || suffix === 0x03) && !isGroup) {
+      // <20> 文件共享服务名同样等于主机名，作为次级候选。
+      fallback = fallback || rawName;
+    }
+  }
+
+  return fallback;
 }
 
 // 执行外部命令并按 Buffer 读取输出，避免系统编码差异直接报错。
@@ -2778,16 +3416,20 @@ function decodeCommandOutput(buffer) {
   return buffer.toString("utf8");
 }
 
-// 根据主机名、MAC 和 IP 粗略推断局域网设备类型。
-function guessLanDeviceType(hostname, mac, ip) {
-  const text = `${hostname || ""} ${mac || ""} ${ip || ""}`.toLowerCase();
-  if (/(printer|print|hp|canon|epson|brother|laserjet|deskjet)/.test(text)) {
+// 根据主机名、MAC、厂商、IP 和开放端口粗略推断局域网设备类型。
+function guessLanDeviceType(hostname, mac, ip, vendor = "", openPorts = []) {
+  const text = `${hostname || ""} ${mac || ""} ${ip || ""} ${vendor || ""}`.toLowerCase();
+  const ports = new Set((openPorts || []).map((entry) => (typeof entry === "object" && entry !== null ? Number(entry.port) : Number(entry))));
+  if (/(printer|print|hp |canon|epson|brother|laserjet|deskjet|lexmark|kyocera)/.test(text)) {
     return "打印机";
   }
-  if (/(camera|cam|ipc|hikvision|dahua|xmeye|yoosee)/.test(text)) {
+  if (/(camera|cam|ipc|hikvision|dahua|xmeye|yoosee|海康|大华)/.test(text)) {
     return "摄像头";
   }
-  if (/(router|gateway|openwrt|tplink|tp-link|huawei|xiaomi|miwifi)/.test(text) || /\.1$/.test(ip)) {
+  if (/(vmware|virtualbox|hyper-v|qemu|parallels|xen|virtual)/.test(text)) {
+    return "虚拟设备";
+  }
+  if (/(router|gateway|openwrt|tplink|tp-link|huawei|xiaomi|miwifi|meraki|ubiquiti|netgear|d-link|linksys|belkin|h3c|xdr)/.test(text) || /\.1$/.test(ip)) {
     return "路由器";
   }
   if (/(laptop|notebook|macbook)/.test(text)) {
@@ -2796,8 +3438,27 @@ function guessLanDeviceType(hostname, mac, ip) {
   if (/(desktop|pc-|workstation)/.test(text)) {
     return "电脑";
   }
-  if (/(phone|iphone|android|ipad)/.test(text)) {
+  if (/(phone|iphone|android|ipad|samsung|xiaomi|honor|huawei)/.test(text)) {
     return "移动设备";
+  }
+  if (/(nas|synology|qnap|diskstation)/.test(text)) {
+    return "存储设备";
+  }
+  if (/(apple|mac)/.test(text)) {
+    return "Apple 设备";
+  }
+  // 名称无法判断时用端口特征兜底：135/139/445 是 Windows 主机的典型组合。
+  if (ports.has(445) || ports.has(139) || ports.has(135)) {
+    return "电脑";
+  }
+  if (ports.has(9100) || ports.has(515) || ports.has(631)) {
+    return "打印机";
+  }
+  if (ports.has(554)) {
+    return "摄像头";
+  }
+  if (ports.has(23) || ports.has(22)) {
+    return "网络设备";
   }
   return "未知设备";
 }
@@ -3268,6 +3929,33 @@ function getAppIconPath() {
 const mqttService = new MqttService();
 let appTray = null;
 
+// 开发期验证脚本（scripts/test-lan-scan.js）需要直接调用内部函数。
+// 用 process.versions.electron 区分真实 Electron 运行时和纯 Node 环境，正常运行的主进程不会走到这里。
+if (!process.versions.electron) {
+  module.exports = {
+    MqttService,
+    expandIpRange,
+    buildLanScanTargets,
+    normalizeLanScanDevices,
+    normalizeLanProbeOptions,
+    probeLanHost,
+    probeHostPorts,
+    pingHostLatency,
+    readArpTable,
+    resolveNetbiosName,
+    lookupMacVendor,
+    guessLanDeviceType,
+    sanitizeResolvedHostname,
+    normalizeMacAddress,
+    getLocalIPv4,
+    getLocalIPv4Entries,
+    getDefaultGatewayIp,
+    parsePingLatencyMs,
+    ipv4ToNumber,
+    numberToIpv4,
+  };
+}
+
 // 从后台唤醒已有主窗口，并置前聚焦。
 function showMainWindowFromBackground() {
   const mainWindow = mqttService.mainWindow;
@@ -3717,8 +4405,21 @@ function registerIpcHandlers() {
     return mqttService.getState();
   });
 
-  ipcMain.handle("lan-scan:start", async (_event, ipRange) => {
-    return mqttService.scanLan(String(ipRange || "").trim());
+  ipcMain.handle("lan-scan:start", async (_event, payload) => {
+    // 兼容两种调用：早期只传 IP 段字符串，新前端传 { ipRange, enableIcmp, enableTcp, resolveName, ports }。
+    if (payload && typeof payload === "object") {
+      return mqttService.scanLan(String(payload.ipRange || "").trim(), payload);
+    }
+
+    return mqttService.scanLan(String(payload || "").trim());
+  });
+
+  ipcMain.handle("lan-scan:stop", async () => {
+    return mqttService.stopLanScan();
+  });
+
+  ipcMain.handle("lan-scan:ping", async (_event, ip) => {
+    return mqttService.pingLanHost(ip);
   });
 
   ipcMain.handle("lan-scan:check-port", async (_event, ip, port, protocol) => {

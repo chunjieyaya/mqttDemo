@@ -932,42 +932,70 @@
         <section class="lan-scan-panel">
           <div class="lan-scan-header">
             <div>
-              <h2>局域网扫描器</h2>
-              <p id="lan-scan-summary" class="muted-text">输入 IP 段后开始扫描，结果会自动保存。</p>
+              <h2>局域网设备</h2>
+              <p id="lan-scan-summary" class="muted-text">输入 IP 段或 CIDR 后开始扫描，自动列出所有在线设备并显示名称与 MAC。</p>
+            </div>
+            <div class="lan-header-actions">
+              <button id="lan-export-button" class="secondary-button" type="button">导出 CSV</button>
+              <button id="lan-copy-button" class="secondary-button" type="button">复制列表</button>
             </div>
           </div>
 
           <div class="lan-scan-form">
             <div class="lan-scan-control-row">
-              <div class="lan-scan-input-group">
-                <label for="lan-ip-range-input">IP 段</label>
-                <input id="lan-ip-range-input" type="text" placeholder="例如：10.0.3.1-10.0.3.254" />
+              <div class="lan-scan-input-group lan-range-group">
+                <label for="lan-ip-range-input">IP 段 / CIDR</label>
+                <input id="lan-ip-range-input" type="text" placeholder="例如：192.168.1.0/24 或 10.0.3.1-10.0.3.254" />
               </div>
               <button id="lan-start-scan-button" class="primary-button" type="button">开始扫描</button>
+              <button id="lan-stop-scan-button" class="secondary-button" type="button" disabled>停止</button>
               <div class="lan-scan-input-group">
-                <label for="lan-port-input">端口</label>
+                <label for="lan-port-input">指定端口</label>
                 <input id="lan-port-input" type="number" placeholder="1883" min="1" max="65535" />
               </div>
               <button id="lan-port-scan-button" class="secondary-button" type="button">扫描端口</button>
             </div>
+            <div class="lan-probe-options">
+              <label class="checkbox-field">
+                <input id="lan-probe-icmp" type="checkbox" checked />
+                <span>ICMP Ping</span>
+              </label>
+              <label class="checkbox-field">
+                <input id="lan-probe-tcp" type="checkbox" checked />
+                <span>常见端口探测（可发现禁 Ping 的设备）</span>
+              </label>
+              <label class="checkbox-field">
+                <input id="lan-probe-name" type="checkbox" checked />
+                <span>NetBIOS / DNS 名称解析</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="lan-progress-bar" id="lan-progress-bar" hidden>
+            <div class="lan-progress-track"><div id="lan-progress-fill" class="lan-progress-fill"></div></div>
+            <span id="lan-progress-detail" class="muted-text">准备扫描…</span>
           </div>
 
           <div class="lan-stat-grid">
             <div class="lan-stat-card">
-              <span>全部设备</span>
+              <span>设备总数</span>
               <strong id="lan-total-count">0</strong>
+            </div>
+            <div class="lan-stat-card">
+              <span>在线</span>
+              <strong id="lan-online-count">0</strong>
             </div>
             <div class="lan-stat-card">
               <span>新设备</span>
               <strong id="lan-new-count">0</strong>
             </div>
             <div class="lan-stat-card">
-              <span>打印机</span>
-              <strong id="lan-printer-count">0</strong>
+              <span>已获取 MAC</span>
+              <strong id="lan-mac-count">0</strong>
             </div>
             <div class="lan-stat-card">
-              <span>摄像头</span>
-              <strong id="lan-camera-count">0</strong>
+              <span>平均延迟</span>
+              <strong id="lan-latency-value">-</strong>
             </div>
             <div class="lan-stat-card lan-progress-card">
               <span>扫描进度</span>
@@ -977,38 +1005,84 @@
 
           <div class="lan-list-panel">
             <div class="lan-list-toolbar">
-              <div>
-                <h3>扫描列表</h3>
-                <p class="muted-text">右侧设备行可复制信息，主机名前绿色圆点表示这台设备是本次相对历史记录新发现的设备。</p>
-              </div>
-              <div class="lan-list-controls">
-                <input id="lan-search-input" type="search" placeholder="搜索主机名 / IP / MAC" />
+              <div class="lan-list-toolbar-main">
+                <input id="lan-search-input" type="search" class="lan-search-input" placeholder="查找：IP / MAC / 名称 / 厂商 / 设备类型" />
                 <div class="lan-filter-tabs" id="lan-filter-tabs">
                   <button type="button" class="lan-filter-tab active" data-lan-filter="all">全部</button>
+                  <button type="button" class="lan-filter-tab" data-lan-filter="online">在线</button>
                   <button type="button" class="lan-filter-tab" data-lan-filter="new">新设备</button>
+                  <button type="button" class="lan-filter-tab" data-lan-filter="offline">离线</button>
                   <button type="button" class="lan-filter-tab" data-lan-filter="printer">打印机</button>
                   <button type="button" class="lan-filter-tab" data-lan-filter="camera">摄像头</button>
                 </div>
               </div>
+              <div class="lan-list-toolbar-side">
+                <label for="lan-sort-select" class="lan-sort-label">排序</label>
+                <select id="lan-sort-select" class="lan-sort-select">
+                  <option value="ip-asc">IP 从小到大</option>
+                  <option value="ip-desc">IP 从大到小</option>
+                  <option value="name-asc">名称 A → Z</option>
+                  <option value="name-desc">名称 Z → A</option>
+                  <option value="mac-asc">MAC 从小到大</option>
+                  <option value="mac-desc">MAC 从大到小</option>
+                  <option value="vendor-asc">厂商 A → Z</option>
+                  <option value="latency-asc">延迟从低到高</option>
+                  <option value="latency-desc">延迟从高到低</option>
+                  <option value="status">状态（在线优先）</option>
+                  <option value="new">新设备优先</option>
+                </select>
+                <div class="lan-view-toggle" id="lan-view-toggle" role="group" aria-label="视图切换">
+                  <button type="button" class="lan-view-button active" data-lan-view="card" title="卡片视图">卡片</button>
+                  <button type="button" class="lan-view-button" data-lan-view="table" title="表格视图">表格</button>
+                </div>
+              </div>
             </div>
 
-            <div class="lan-table-wrap">
+            <div id="lan-result-count" class="lan-result-count muted-text"></div>
+
+            <div id="lan-card-grid" class="lan-card-grid"></div>
+
+            <div id="lan-table-view" class="lan-table-wrap" hidden>
               <table class="lan-table">
                 <thead>
                   <tr>
-                    <th>主机名</th>
-                    <th>设备类型</th>
+                    <th>名称</th>
                     <th>IP 地址</th>
                     <th>MAC 地址</th>
+                    <th>厂商</th>
+                    <th>设备类型</th>
+                    <th>延迟</th>
+                    <th>状态</th>
                     <th>开放端口/协议</th>
+                    <th>发现时间</th>
                     <th>操作</th>
                   </tr>
                 </thead>
                 <tbody id="lan-device-table-body"></tbody>
               </table>
             </div>
+
+            <div id="lan-empty-state" class="lan-empty-state" hidden>
+              <div class="lan-empty-icon">LAN</div>
+              <p class="lan-empty-title">还没有扫描结果</p>
+              <p class="muted-text">输入 IP 段或 CIDR（例如 192.168.1.0/24），点击“开始扫描”，10 秒左右即可列出局域网内所有在线设备。</p>
+            </div>
           </div>
         </section>
+
+        <div id="lan-device-drawer" class="lan-drawer" hidden>
+          <div class="lan-drawer-backdrop" data-lan-drawer-close="1"></div>
+          <aside class="lan-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="lan-drawer-title">
+            <header class="lan-drawer-header">
+              <div>
+                <h3 id="lan-drawer-title">设备详情</h3>
+                <p id="lan-drawer-subtitle" class="muted-text"></p>
+              </div>
+              <button id="lan-drawer-close" class="lan-drawer-close" type="button" aria-label="关闭">×</button>
+            </header>
+            <div id="lan-drawer-body" class="lan-drawer-body"></div>
+          </aside>
+        </div>
       </div>
 
       <!-- 端口扫描工具 -->

@@ -1139,7 +1139,11 @@ async function bootstrap() {
 
   window.mqttApi.onLanScanProgress?.((payload) => {
     applyLanScanPayload(payload);
-    renderLanScan();
+    // 端口扫描进行中时，进度条由 updateLanCardPortScanProgress 定向更新，
+    // 避免 renderLanScan 全量重建卡片网格导致抖动。
+    if (!state.lanScan.isScanningPort) {
+      renderLanScan();
+    }
   });
 
   window.mqttApi.onLanScanDone?.((payload) => {
@@ -5335,8 +5339,6 @@ function getLanDeviceClipboardText(device) {
     resolvedName ? `名称: ${resolvedName}` : "",
     `IP: ${device.ip}`,
     `MAC: ${device.mac || "不可见"}`,
-    device.vendor ? `厂商: ${device.vendor}` : "",
-    `类型: ${device.type}`,
     `状态: ${device.online ? "在线" : "离线"}`,
     device.latencyMs === null ? "" : `延迟: ${device.latencyMs} ms`,
   ];
@@ -5446,9 +5448,17 @@ function getLanDeviceCardHtml(device) {
   const openPorts = normalizeLanOpenPortEntries(device.openPorts);
   const sourceTags = getLanSourceTags(device);
   const isPinging = state.lanScan.pingingIp === device.ip;
+  const isScanningPort = state.lanScan.isScanningPort === device.ip;
+  const portScanProgress = isScanningPort ? state.lanScan.singlePortScanProgress : null;
+  const portScanPercent = portScanProgress
+    ? Math.min(100, Math.round((portScanProgress.scanned / portScanProgress.total) * 100))
+    : 0;
+  const portScanLabel = portScanProgress
+    ? `${portScanProgress.scanned}/${portScanProgress.total}`
+    : "";
 
   return `
-    <article class="lan-card${device.online ? "" : " lan-card-offline"}${device.isNew ? " lan-card-new" : ""}${isPinging ? " lan-card-pinging" : ""}"
+    <article class="lan-card${device.online ? "" : " lan-card-offline"}${device.isNew ? " lan-card-new" : ""}${isPinging ? " lan-card-pinging" : ""}${isScanningPort ? " lan-card-port-scanning" : ""}"
       tabindex="0"
       role="button"
       data-lan-card-ip="${escapeHtml(device.ip)}"
@@ -5472,22 +5482,21 @@ function getLanDeviceCardHtml(device) {
             ${mac.missing ? "" : `<button type="button" class="lan-copy-button" data-lan-action="copy" data-lan-ip="${escapeHtml(device.ip)}" title="复制设备信息" aria-label="复制设备信息">⧉</button>`}
           </dd>
         </div>
-        <div class="lan-card-meta-row">
-          <dt>厂商</dt>
-          <dd>${escapeHtml(device.vendor || "—")}</dd>
-        </div>
-        <div class="lan-card-meta-row">
-          <dt>类型</dt>
-          <dd>${escapeHtml(device.type)}</dd>
-        </div>
       </dl>
 
-      <div class="lan-card-tags">
-        ${openPorts.length
-          ? openPorts.slice(0, 6).map((entry) => `<span class="lan-port-pill" title="${escapeHtml(getServiceName(entry.port))}">${entry.port}/${entry.protocol}</span>`).join("")
-          : '<span class="lan-port-pill lan-port-pill-empty">未获取端口</span>'}
-        ${openPorts.length > 6 ? `<span class="lan-port-pill lan-port-pill-more">+${openPorts.length - 6}</span>` : ""}
-      </div>
+      ${isScanningPort
+        ? `<div class="lan-card-port-progress">
+             <div class="lan-card-port-progress-track">
+               <div class="lan-card-port-progress-fill" style="width:${portScanPercent}%"></div>
+             </div>
+             <span class="lan-card-port-progress-text">端口扫描中 ${portScanPercent}% (${portScanLabel})</span>
+           </div>`
+        : `<div class="lan-card-tags">
+             ${openPorts.length
+               ? openPorts.slice(0, 6).map((entry) => `<span class="lan-port-pill" title="${escapeHtml(getServiceName(entry.port))}">${entry.port}/${entry.protocol}</span>`).join("")
+               : '<span class="lan-port-pill lan-port-pill-empty">未获取端口</span>'}
+             ${openPorts.length > 6 ? `<span class="lan-port-pill lan-port-pill-more">+${openPorts.length - 6}</span>` : ""}
+           </div>`}
 
       <footer class="lan-card-foot">
         <span class="lan-source-tags" title="在线判定依据">
@@ -5495,12 +5504,31 @@ function getLanDeviceCardHtml(device) {
         </span>
         <span class="lan-card-actions">
           <button type="button" class="lan-action-button" data-lan-action="ping" data-lan-ip="${escapeHtml(device.ip)}" ${isPinging ? "disabled" : ""}>${isPinging ? "重测中" : "重测"}</button>
-          <button type="button" class="lan-action-button" data-lan-action="scan" data-lan-ip="${escapeHtml(device.ip)}">端口扫描</button>
+          <button type="button" class="lan-action-button${isScanningPort ? " lan-action-port-scanning" : ""}" data-lan-action="scan" data-lan-ip="${escapeHtml(device.ip)}">${isScanningPort ? `停止 ${portScanPercent}%` : "端口扫描"}</button>
           <button type="button" class="lan-action-button lan-action-primary" data-lan-action="drawer" data-lan-ip="${escapeHtml(device.ip)}">详情</button>
         </span>
       </footer>
     </article>
   `;
+}
+
+// 端口扫描进行中时的轻量定向更新：只更新正在扫描的那一张卡片，
+// 避免 renderLanScan() 用 innerHTML 重建整个网格导致卡片抖动。
+function updateLanCardPortScanProgress(ip, scanned, total) {
+  const card = document.querySelector(`.lan-card[data-lan-card-ip="${ip}"]`);
+  if (!card) {
+    return;
+  }
+  const percent = Math.min(100, Math.round((scanned / total) * 100));
+  const fill = card.querySelector(".lan-card-port-progress-fill");
+  const text = card.querySelector(".lan-card-port-progress-text");
+  const button = card.querySelector('[data-lan-action="scan"]');
+  if (fill) fill.style.width = `${percent}%`;
+  if (text) text.textContent = `端口扫描中 ${percent}% (${scanned}/${total})`;
+  if (button) {
+    button.textContent = `停止 ${percent}%`;
+    button.classList.add("lan-action-port-scanning");
+  }
 }
 
 function getLanSourceText(device) {
@@ -5525,8 +5553,6 @@ function getLanDeviceTableRowHtml(device) {
       </td>
       <td>${escapeHtml(device.ip)}</td>
       <td class="lan-mac-cell ${mac.missing ? "lan-mac-missing" : ""}" title="${escapeHtml(mac.hint || mac.text)}">${escapeHtml(mac.text)}</td>
-      <td>${escapeHtml(device.vendor || "—")}</td>
-      <td>${escapeHtml(device.type)}</td>
       <td>${getLanLatencyBadge(device)}</td>
       <td>${device.online ? '<span class="lan-status-text-online">在线</span>' : '<span class="lan-status-text-offline">离线</span>'}<span class="lan-source-inline muted-text">${escapeHtml(getLanSourceText(device))}</span></td>
       <td class="lan-open-ports-cell">${getLanDevicePortCellHtml(device, scanProgress)}</td>
@@ -5598,7 +5624,7 @@ function renderLanScan() {
   if (isTableView) {
     elements.lanDeviceTableBody.innerHTML = filteredDevices.length
       ? filteredDevices.map((device) => getLanDeviceTableRowHtml(device)).join("")
-      : '<tr class="lan-empty-row"><td colspan="10">没有符合条件的设备</td></tr>';
+      : '<tr class="lan-empty-row"><td colspan="8">没有符合条件的设备</td></tr>';
   } else {
     elements.lanCardGrid.innerHTML = filteredDevices
       .map((device) => getLanDeviceCardHtml(device))
@@ -5710,10 +5736,6 @@ function sortLanDevices(devices) {
       break;
     case "mac":
       sorted.sort((left, right) => compareOptionalText(left.mac, right.mac, factor)
-        || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)));
-      break;
-    case "vendor":
-      sorted.sort((left, right) => compareOptionalText(left.vendor, right.vendor, factor)
         || (ipv4ToNumber(left.ip) - ipv4ToNumber(right.ip)));
       break;
     case "latency":
@@ -5838,7 +5860,7 @@ async function handleLanSingleIpPortScan(ip) {
         total,
         openPorts: normalizeLanOpenPortEntries(openPorts),
       };
-      renderLanScan();
+      updateLanCardPortScanProgress(ip, scanned, total);
     }
 
     // 更新设备信息
@@ -6050,8 +6072,6 @@ function renderLanDeviceDrawer() {
       <div><dt>IP 地址</dt><dd class="lan-mono">${escapeHtml(device.ip)}</dd></div>
       <div><dt>MAC 地址</dt><dd class="lan-mono${mac.missing ? " lan-mac-missing" : ""}">${escapeHtml(mac.text)}</dd></div>
       ${mac.hint ? `<div><dt>说明</dt><dd class="muted-text">${escapeHtml(mac.hint)}</dd></div>` : ""}
-      <div><dt>厂商</dt><dd>${escapeHtml(device.vendor || "未识别")}</dd></div>
-      <div><dt>设备类型</dt><dd>${escapeHtml(device.type)}</dd></div>
       <div><dt>在线判定</dt><dd>${escapeHtml(getLanSourceText(device))}</dd></div>
       <div><dt>首次发现</dt><dd>${escapeHtml(device.discoveredAt ? formatDateTime(device.discoveredAt) : "—")}</dd></div>
       <div><dt>最近在线</dt><dd>${escapeHtml(device.lastSeen ? formatDateTime(device.lastSeen) : "—")}</dd></div>
@@ -6104,13 +6124,11 @@ async function handleLanExport() {
     return;
   }
 
-  const header = ["名称", "IP地址", "MAC地址", "厂商", "设备类型", "状态", "延迟(ms)", "在线判定", "开放端口", "首次发现", "最近在线"];
+  const header = ["名称", "IP地址", "MAC地址", "状态", "延迟(ms)", "在线判定", "开放端口", "首次发现", "最近在线"];
   const rows = devices.map((device) => [
     getLanDeviceResolvedName(device) || "",
     device.ip,
     device.mac || "不可见",
-    device.vendor || "",
-    device.type,
     device.online ? "在线" : "离线",
     device.latencyMs === null ? "" : String(device.latencyMs),
     getLanSourceText(device),

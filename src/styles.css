@@ -4329,7 +4329,6 @@ button {
   flex-direction: column;
   gap: 2px;
   padding: 5px;
-  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel-strong);
@@ -4364,6 +4363,42 @@ button {
 
 .lan-card-pinging {
   border-color: var(--accent);
+}
+
+.lan-card-port-scanning {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-border), var(--shadow-soft);
+}
+
+.lan-card-port-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  min-height: 30px;
+  box-sizing: border-box;
+}
+
+.lan-card-port-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.lan-card-port-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-alt));
+  transition: width 0.25s ease;
+}
+
+.lan-card-port-progress-text {
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .lan-card-accent {
@@ -4508,6 +4543,8 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-height: 30px;
+  align-content: flex-start;
 }
 
 .lan-port-pill {
@@ -4609,6 +4646,12 @@ button {
 
 .lan-action-primary:hover:not(:disabled) {
   background: var(--accent-strong);
+  color: var(--accent-contrast);
+}
+
+.lan-action-port-scanning {
+  border-color: var(--accent);
+  background: var(--accent);
   color: var(--accent-contrast);
 }
 

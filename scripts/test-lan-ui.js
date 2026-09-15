@@ -168,7 +168,6 @@ const tableHtml = api.elements.lanDeviceTableBody.innerHTML;
 check("卡片视图渲染出全部设备", (cardHtml.match(/lan-card"/g) || []).length + (cardHtml.match(/lan-card /g) || []).length >= 4, `${(cardHtml.match(/<article/g) || []).length} 张卡片`);
 check("卡片显示设备 IP", cardHtml.includes("192.168.1.10") && cardHtml.includes("192.168.1.30"));
 check("卡片显示 MAC 地址", cardHtml.includes("A4:5E:60:1B:2C:3D"));
-check("卡片显示厂商", cardHtml.includes("Dell") && cardHtml.includes("Canon"));
 check("无名设备（bogon）卡片显示 IP", cardHtml.includes("192.168.1.20"));
 check("跨网段无 MAC 设备给出原因", cardHtml.includes("跨网段·MAC 不可见"));
 check("离线设备有离线类名", cardHtml.includes("lan-card-offline"));
@@ -178,8 +177,8 @@ check("探测来源标签展示", cardHtml.includes("ICMP") && cardHtml.includes
 api.state.lanScan.view = "table";
 api.renderLanScan();
 const tableHtml2 = api.elements.lanDeviceTableBody.innerHTML;
-check("表格视图包含名称/MAC/厂商/状态列", tableHtml2.includes("DESKTOP-8K2P") && tableHtml2.includes("A4:5E:60:1B:2C:3D") && tableHtml2.includes("Dell") && tableHtml2.includes("在线"));
-check("表格列数与表头一致（10 列）", (htmlSource.match(/<th>/g) || []).length >= 10, `${(htmlSource.match(/<th>/g) || []).length} 个表头`);
+check("表格视图包含名称/MAC/状态列", tableHtml2.includes("DESKTOP-8K2P") && tableHtml2.includes("A4:5E:60:1B:2C:3D") && tableHtml2.includes("在线"));
+check("表格列数与表头一致（8 列）", (htmlSource.match(/<th>/g) || []).length >= 8, `${(htmlSource.match(/<th>/g) || []).length} 个表头`);
 check("表格延迟徽章按快慢分级", tableHtml2.includes("lan-latency-fast") && tableHtml2.includes("lan-latency-slow"));
 check("表格无 ICMP 响应显示端口响应徽章", tableHtml2.includes("端口响应"));
 api.state.lanScan.view = "card";
@@ -225,7 +224,6 @@ check("按名称升序（无名设备用 IP 兜底）", JSON.stringify(sortBy("n
 // MAC 字典序：3C:2A:F4(1.30) < A4:5E:60(1.10) < BC:AD:AE(1.40)，无 MAC 的 1.20 固定排最后。
 check("按 MAC 升序（无 MAC 排最后）", JSON.stringify(sortBy("mac-asc")) === JSON.stringify(["192.168.1.30", "192.168.1.10", "192.168.1.40", "192.168.1.20"]), sortBy("mac-asc").join(","));
 check("按 MAC 降序（无 MAC 仍排最后）", JSON.stringify(sortBy("mac-desc")) === JSON.stringify(["192.168.1.40", "192.168.1.10", "192.168.1.30", "192.168.1.20"]), sortBy("mac-desc").join(","));
-check("按厂商升序（无厂商排最后）", JSON.stringify(sortBy("vendor-asc")) === JSON.stringify(["192.168.1.30", "192.168.1.10", "192.168.1.20", "192.168.1.40"]), sortBy("vendor-asc").join(","));
 check("按延迟升序（无延迟排最后）", JSON.stringify(sortBy("latency-asc")) === JSON.stringify(["192.168.1.10", "192.168.1.40", "192.168.1.20", "192.168.1.30"]), sortBy("latency-asc").join(","));
 check("按状态排序（在线优先）", JSON.stringify(sortBy("status")).slice(0, 40) === JSON.stringify(["192.168.1.10", "192.168.1.20", "192.168.1.40", "192.168.1.30"]).slice(0, 40), sortBy("status").join(","));
 check("新设备优先排序", sortBy("new")[0] === "192.168.1.10");

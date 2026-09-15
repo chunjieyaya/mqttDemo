@@ -727,35 +727,6 @@ textarea {
   white-space: nowrap;
 }
 
-.lan-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.lan-stat-card {
-  min-height: 78px;
-  padding: 16px;
-}
-
-.lan-stat-card span {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.lan-stat-card strong {
-  display: block;
-  font-size: 28px;
-  line-height: 1;
-}
-
-.lan-progress-card strong {
-  text-align: right;
-}
-
 .lan-list-panel {
   display: flex;
   flex: 1 1 auto;
@@ -2918,10 +2889,6 @@ body.is-resizing-layout {
     flex-direction: row;
   }
 
-  .lan-stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .lan-list-toolbar {
     flex-direction: column;
   }
@@ -3043,10 +3010,6 @@ body.is-resizing-layout {
 
   .lan-scan-header {
     flex-direction: column;
-  }
-
-  .lan-stat-grid {
-    grid-template-columns: 1fr;
   }
 
   .lan-filter-tabs {
@@ -3809,29 +3772,6 @@ button {
   overflow: hidden;
 }
 
-.lan-stat-card::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  width: 38px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-}
-
-.lan-stat-card:nth-child(2)::after {
-  background: var(--accent-softer);
-}
-
-.lan-stat-card:nth-child(3)::after {
-  background: #fef3c7;
-}
-
-.lan-stat-card:nth-child(4)::after {
-  background: var(--accent-border);
-}
-
 .lan-stat-card strong {
   color: #0f172a;
   font-size: 30px;
@@ -4231,19 +4171,8 @@ button {
 #lan-card-grid[hidden],
 #lan-table-view[hidden],
 #lan-empty-state[hidden],
-#lan-device-drawer[hidden],
-#lan-progress-bar[hidden] {
+#lan-device-drawer[hidden] {
   display: none !important;
-}
-
-/* 设备概览卡从 5 个增加到 6 个（总数/在线/新设备/MAC/平均延迟/进度），这里覆盖为 6 列。 */
-.lan-stat-grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.lan-stat-card strong {
-  font-size: 24px;
 }
 
 .lan-header-actions {
@@ -4273,28 +4202,6 @@ button {
 .lan-probe-options .checkbox-field {
   font-size: 13px;
   color: var(--muted);
-}
-
-.lan-progress-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 2px;
-}
-
-.lan-progress-track {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--bg-strong);
-}
-
-.lan-progress-fill {
-  width: 0;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-alt));
-  transition: width 0.25s ease;
 }
 
 .lan-list-toolbar {

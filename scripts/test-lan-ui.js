@@ -166,14 +166,12 @@ const cardHtml = api.elements.lanCardGrid.innerHTML;
 const tableHtml = api.elements.lanDeviceTableBody.innerHTML;
 
 check("卡片视图渲染出全部设备", (cardHtml.match(/lan-card"/g) || []).length + (cardHtml.match(/lan-card /g) || []).length >= 4, `${(cardHtml.match(/<article/g) || []).length} 张卡片`);
-check("卡片显示设备名称", cardHtml.includes("DESKTOP-8K2P") && cardHtml.includes("HP-LaserJet-M404"));
+check("卡片显示设备 IP", cardHtml.includes("192.168.1.10") && cardHtml.includes("192.168.1.30"));
 check("卡片显示 MAC 地址", cardHtml.includes("A4:5E:60:1B:2C:3D"));
 check("卡片显示厂商", cardHtml.includes("Dell") && cardHtml.includes("Canon"));
-check("无名设备显示为未命名设备", cardHtml.includes("未命名设备"));
+check("无名设备（bogon）卡片显示 IP", cardHtml.includes("192.168.1.20"));
 check("跨网段无 MAC 设备给出原因", cardHtml.includes("跨网段·MAC 不可见"));
-check("离线设备标注离线", cardHtml.includes("lan-card-offline") && cardHtml.includes("最后在线"));
-check("延迟徽章按快慢分级", cardHtml.includes("lan-latency-fast") && cardHtml.includes("lan-latency-slow"));
-check("无 ICMP 响应显示端口响应徽章", cardHtml.includes("端口响应"));
+check("离线设备有离线类名", cardHtml.includes("lan-card-offline"));
 check("探测来源标签展示", cardHtml.includes("ICMP") && cardHtml.includes("445") && cardHtml.includes("ARP"));
 
 // 表格视图
@@ -182,6 +180,8 @@ api.renderLanScan();
 const tableHtml2 = api.elements.lanDeviceTableBody.innerHTML;
 check("表格视图包含名称/MAC/厂商/状态列", tableHtml2.includes("DESKTOP-8K2P") && tableHtml2.includes("A4:5E:60:1B:2C:3D") && tableHtml2.includes("Dell") && tableHtml2.includes("在线"));
 check("表格列数与表头一致（10 列）", (htmlSource.match(/<th>/g) || []).length >= 10, `${(htmlSource.match(/<th>/g) || []).length} 个表头`);
+check("表格延迟徽章按快慢分级", tableHtml2.includes("lan-latency-fast") && tableHtml2.includes("lan-latency-slow"));
+check("表格无 ICMP 响应显示端口响应徽章", tableHtml2.includes("端口响应"));
 api.state.lanScan.view = "card";
 
 // 查找：名称、IP、MAC（含无分隔符）、厂商
@@ -230,14 +230,21 @@ check("按延迟升序（无延迟排最后）", JSON.stringify(sortBy("latency-
 check("按状态排序（在线优先）", JSON.stringify(sortBy("status")).slice(0, 40) === JSON.stringify(["192.168.1.10", "192.168.1.20", "192.168.1.40", "192.168.1.30"]).slice(0, 40), sortBy("status").join(","));
 check("新设备优先排序", sortBy("new")[0] === "192.168.1.10");
 
-// 统计与复制文本
+// 复制文本
 api.state.lanScan.sort = "ip-asc";
 api.renderLanScan();
-check("设备总数统计正确", api.elements.lanTotalCount.textContent === "4", api.elements.lanTotalCount.textContent);
-check("在线数统计正确", api.elements.lanOnlineCount.textContent === "3", api.elements.lanOnlineCount.textContent);
-check("获取 MAC 数统计正确", api.elements.lanMacCount.textContent === "3", api.elements.lanMacCount.textContent);
-check("平均延迟统计正确", api.elements.lanLatencyValue.textContent === "33 ms", api.elements.lanLatencyValue.textContent);
 check("结果计数提示包含筛选信息", api.elements.lanResultCount.textContent.includes("4 / 4"), api.elements.lanResultCount.textContent);
+
+// 扫描按钮进度
+check("未扫描时按钮文本为开始扫描", api.elements.lanStartScanButton.textContent === "开始扫描");
+api.state.lanScan.isScanning = true;
+api.state.lanScan.percent = 35;
+api.renderLanScan();
+check("扫描中按钮显示进度", api.elements.lanStartScanButton.textContent === "扫描进度 35%");
+api.state.lanScan.isScanning = false;
+api.state.lanScan.percent = 0;
+api.renderLanScan();
+check("扫描结束恢复按钮文本", api.elements.lanStartScanButton.textContent === "开始扫描");
 
 const clipboardText = api.getLanDeviceClipboardText(api.state.lanScan.devices[0]);
 check("复制文本包含名称与 MAC", clipboardText.includes("DESKTOP-8K2P") && clipboardText.includes("A4:5E:60:1B:2C:3D"), clipboardText);

@@ -352,15 +352,6 @@ const elements = {
   lanStartScanButton: document.querySelector("#lan-start-scan-button"),
   lanStopScanButton: document.querySelector("#lan-stop-scan-button"),
   lanScanSummary: document.querySelector("#lan-scan-summary"),
-  lanTotalCount: document.querySelector("#lan-total-count"),
-  lanNewCount: document.querySelector("#lan-new-count"),
-  lanOnlineCount: document.querySelector("#lan-online-count"),
-  lanMacCount: document.querySelector("#lan-mac-count"),
-  lanLatencyValue: document.querySelector("#lan-latency-value"),
-  lanProgressText: document.querySelector("#lan-progress-text"),
-  lanProgressBar: document.querySelector("#lan-progress-bar"),
-  lanProgressFill: document.querySelector("#lan-progress-fill"),
-  lanProgressDetail: document.querySelector("#lan-progress-detail"),
   lanSearchInput: document.querySelector("#lan-search-input"),
   lanFilterTabs: document.querySelector("#lan-filter-tabs"),
   lanSortSelect: document.querySelector("#lan-sort-select"),
@@ -1147,12 +1138,7 @@ async function bootstrap() {
   window.mqttApi.onLanScanDone?.((payload) => {
     applyLanScanPayload(payload);
     renderLanScan();
-    // 扫描结束后的提示同时给出在线台数和成功获取 MAC 的台数，便于判断结果是否完整。
-    const onlineCount = state.lanScan.devices.filter((device) => device.online).length;
-    const macCount = state.lanScan.devices.filter((device) => Boolean(device.mac)).length;
-    showToast(payload?.aborted
-      ? `扫描已停止，已发现 ${state.lanScan.devices.length} 台设备`
-      : `扫描完成，在线 ${onlineCount} 台，已获取 MAC ${macCount} 台`);
+    showToast(payload?.aborted ? "扫描已停止" : "扫描完成");
   });
 
   const initialState = await window.mqttApi.getInitialState();
@@ -5152,8 +5138,8 @@ function normalizeLanDevice(device) {
   const latencyValue = device?.latencyMs;
 
   return {
-    // 名称解析失败时后端用 IP 占位，这里保留原值，由界面显示成"未命名设备"。
-    hostname: String(device?.hostname || device?.ip || "未命名设备"),
+    // 过滤 bogon 等反向 DNS 噪声名；真实名称缺失时由显示函数回退到 IP。
+    hostname: String(device?.hostname || "").trim(),
     type: String(device?.type || "未知设备"),
     ip: String(device?.ip || ""),
     mac,
@@ -5337,8 +5323,9 @@ async function copyLanDeviceInfo(ip) {
 }
 
 function getLanDeviceClipboardText(device) {
+  const resolvedName = getLanDeviceResolvedName(device);
   const parts = [
-    `名称: ${getLanDeviceDisplayName(device)}`,
+    resolvedName ? `名称: ${resolvedName}` : "",
     `IP: ${device.ip}`,
     `MAC: ${device.mac || "不可见"}`,
     device.vendor ? `厂商: ${device.vendor}` : "",
@@ -5371,10 +5358,10 @@ function isLanDeviceNamed(device) {
   return Boolean(getLanDeviceResolvedName(device));
 }
 
-// 设备头像文字：优先名称首字符（区分中英文），无名设备用 IP 最后一段。
+// 设备头像文字：优先真实名称首字符（区分中英文），无名设备用 IP 最后一段。
 function getLanDeviceAvatarText(device) {
-  const name = getLanDeviceDisplayName(device);
-  if (name !== "未命名设备") {
+  const name = getLanDeviceResolvedName(device);
+  if (name) {
     return name.slice(0, 2).toUpperCase();
   }
 
@@ -5569,35 +5556,16 @@ function renderLanScan() {
 
   const devices = state.lanScan.devices;
   const filteredDevices = getFilteredLanDevices();
-  const onlineCount = devices.filter((device) => device.online).length;
-  const macCount = devices.filter((device) => Boolean(device.mac)).length;
-  const newCount = devices.filter((device) => device.isNew).length;
-  const latencies = devices.filter((device) => device.online && device.latencyMs !== null).map((device) => device.latencyMs);
-  const averageLatency = latencies.length
-    ? Math.round((latencies.reduce((total, value) => total + value, 0) / latencies.length) * 10) / 10
-    : null;
 
-  elements.lanTotalCount.textContent = String(devices.length);
-  elements.lanOnlineCount.textContent = String(onlineCount);
-  elements.lanNewCount.textContent = String(newCount);
-  elements.lanMacCount.textContent = String(macCount);
-  elements.lanLatencyValue.textContent = averageLatency === null ? "-" : `${averageLatency} ms`;
-  elements.lanProgressText.textContent = `${Math.min(100, Math.max(0, state.lanScan.percent || 0))}%`;
+  const scanPercent = Math.min(100, Math.max(0, state.lanScan.percent || 0));
   elements.lanStartScanButton.disabled = state.lanScan.isScanning;
-  elements.lanStartScanButton.textContent = state.lanScan.isScanning ? "扫描中..." : "开始扫描";
+  elements.lanStartScanButton.textContent = state.lanScan.isScanning
+    ? `扫描进度 ${scanPercent}%`
+    : "开始扫描";
   elements.lanStopScanButton && (elements.lanStopScanButton.disabled = !state.lanScan.isScanning);
   elements.lanPortScanButton.disabled = state.lanScan.isPortScanning;
   elements.lanPortScanButton.textContent = state.lanScan.isPortScanning ? "扫描中..." : "扫描端口";
   elements.lanScanSummary.textContent = getLanScanSummaryText();
-
-  // 进度条只在扫描期间出现，完成后隐藏，避免长期占用视觉空间。
-  if (elements.lanProgressBar) {
-    elements.lanProgressBar.hidden = !state.lanScan.isScanning;
-    if (state.lanScan.isScanning) {
-      elements.lanProgressFill.style.width = `${Math.min(100, Math.max(0, state.lanScan.percent || 0))}%`;
-      elements.lanProgressDetail.textContent = `正在探测 ${state.lanScan.completed}/${state.lanScan.total || "?"} 个地址，已发现 ${devices.length} 台设备`;
-    }
-  }
 
   if (elements.lanSortSelect && elements.lanSortSelect.value !== state.lanScan.sort) {
     elements.lanSortSelect.value = state.lanScan.sort;
@@ -5669,9 +5637,7 @@ function getLanScanSummaryText() {
   }
 
   if (state.lanScan.scannedAt) {
-    const onlineCount = state.lanScan.devices.filter((device) => device.online).length;
-    const macCount = state.lanScan.devices.filter((device) => Boolean(device.mac)).length;
-    return `${formatDateTime(state.lanScan.scannedAt)} 扫描 ${state.lanScan.ipRange || "当前网段"}，在线 ${onlineCount} 台，已获取 MAC ${macCount} 台。`;
+    return `${formatDateTime(state.lanScan.scannedAt)} 扫描 ${state.lanScan.ipRange || "当前网段"}，发现 ${state.lanScan.devices.length} 台设备。`;
   }
 
   return "输入 IP 段或 CIDR（例如 192.168.1.0/24）后开始扫描，结果会自动保存。";
@@ -6058,7 +6024,7 @@ function renderLanDeviceDrawer() {
     return;
   }
 
-  const name = getLanDeviceDisplayName(device);
+  const name = getLanDeviceResolvedName(device) || "未命名设备";
   const mac = getLanMacText(device);
   const openPorts = normalizeLanOpenPortEntries(device.openPorts);
   elements.lanDrawerTitle.textContent = name;
@@ -6133,7 +6099,7 @@ async function handleLanExport() {
 
   const header = ["名称", "IP地址", "MAC地址", "厂商", "设备类型", "状态", "延迟(ms)", "在线判定", "开放端口", "首次发现", "最近在线"];
   const rows = devices.map((device) => [
-    getLanDeviceDisplayName(device),
+    getLanDeviceResolvedName(device) || "",
     device.ip,
     device.mac || "不可见",
     device.vendor || "",
@@ -6369,7 +6335,7 @@ function ipv4ToNumber(ip) {
 
 function serializeLanDevice(device) {
   const openPortsText = formatLanOpenPorts(device.openPorts || []);
-  return `${device.hostname} ${device.type} ${device.ip} ${device.mac || ""} ${openPortsText ? `开放端口 ${openPortsText}` : ""}`.trim();
+  return `${getLanDeviceDisplayName(device)} ${device.type} ${device.ip} ${device.mac || ""} ${openPortsText ? `开放端口 ${openPortsText}` : ""}`.trim();
 }
 
 function handleJsonFormatInput() {

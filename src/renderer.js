@@ -275,6 +275,7 @@ const state = {
     portSearch: "", // 端口搜索结果搜索关键词
     currentScanIp: null, // 当前正在扫描的IP（保留向后兼容）
     scannedPorts: [], // 已扫描的开放端口/协议列表
+    checkedPorts: new Map(), // ip → [{port, protocol, isOpen}]，记录手动检测过的端口结果
     // 设备发现视图状态：排序、卡片/表格切换、详情抽屉与探测选项。
     sort: "ip-asc",
     view: "card",
@@ -284,6 +285,7 @@ const state = {
     detailIp: null,
     pingingIp: null,
   },
+  lanHistoryLoaded: false,
 };
 
 const elements = {
@@ -1020,6 +1022,20 @@ function bindLayoutResizeEvents() {
   });
 }
 
+async function loadLanScanHistoryIfNeeded() {
+  if (state.lanHistoryLoaded) return;
+  state.lanHistoryLoaded = true;
+  try {
+    const payload = await window.mqttApi.loadLanScanHistory();
+    if (payload?.lanScan) {
+      applyLanScanPayload(payload.lanScan);
+      renderLanScan();
+    }
+  } catch {
+    // 加载历史失败不影响正常使用
+  }
+}
+
 function handleToolNavClick(event) {
   const button = event.target.closest("[data-tool]");
   if (!button) {
@@ -1033,6 +1049,11 @@ function handleToolNavClick(event) {
   // 切换到网络连接工具时，自动加载数据
   if (state.activeTool === "network-connection") {
     handleRefreshNetworkConnections();
+  }
+
+  // 切换到局域网扫描工具时，按需加载历史记录，避免启动阻塞。
+  if (state.activeTool === "lan") {
+    loadLanScanHistoryIfNeeded();
   }
 }
 
@@ -5492,10 +5513,7 @@ function getLanDeviceCardHtml(device) {
              <span class="lan-card-port-progress-text">端口扫描中 ${portScanPercent}% (${portScanLabel})</span>
            </div>`
         : `<div class="lan-card-tags">
-             ${openPorts.length
-               ? openPorts.slice(0, 6).map((entry) => `<span class="lan-port-pill" title="${escapeHtml(getServiceName(entry.port))}">${entry.port}/${entry.protocol}</span>`).join("")
-               : '<span class="lan-port-pill lan-port-pill-empty">未获取端口</span>'}
-             ${openPorts.length > 6 ? `<span class="lan-port-pill lan-port-pill-more">+${openPorts.length - 6}</span>` : ""}
+             ${getLanCheckedPortHtml(device) || '<span class="lan-port-pill lan-port-pill-empty">未获取端口</span>'}
            </div>`}
 
       <footer class="lan-card-foot">
@@ -5671,6 +5689,12 @@ function getLanDevicePortCellHtml(device, scanProgress) {
       : '<span class="lan-port-scanning">扫描中</span>';
   }
 
+  // 优先显示手动检测结果（含关闭端口状态）
+  const checkedHtml = getLanCheckedPortHtml(device);
+  if (checkedHtml) {
+    return `<span class="lan-port-checked-cell" title="${escapeHtml(checkedHtml.replace(/<[^>]+>/g, ""))}">${checkedHtml}</span>`;
+  }
+
   const openPorts = normalizeLanOpenPortEntries(device.openPorts);
   if (openPorts.length) {
     const openPortsText = formatLanOpenPorts(openPorts);
@@ -5688,6 +5712,28 @@ function formatLanOpenPorts(ports) {
   return normalizeLanOpenPortEntries(ports)
     .map((entry) => `${entry.port}/${entry.protocol}`)
     .join(", ");
+}
+
+// 返回手动检测端口的 HTML 片段：开放端口显示绿色，关闭端口显示灰色。
+function getLanCheckedPortHtml(device) {
+  const checked = state.lanScan.checkedPorts.get(device.ip);
+  if (!checked || !checked.length) return "";
+
+  // 合并：手动检测的端口 + 自动扫描发现的开放端口（去重）
+  const existingPorts = new Set(normalizeLanOpenPortEntries(device.openPorts).map((p) => p.port));
+  const allChecked = checked.map((r) => ({
+    port: r.port,
+    protocol: r.protocol || "TCP",
+    isOpen: r.isOpen,
+  }));
+  // 加入自动扫描发现的端口（不在手动检测中的）
+  const extras = normalizeLanOpenPortEntries(device.openPorts)
+    .filter((p) => !checked.some((r) => r.port === p.port))
+    .map((p) => ({ port: p.port, protocol: p.protocol, isOpen: true }));
+  const merged = [...allChecked, ...extras];
+  const openPills = merged.filter((r) => r.isOpen).map((r) => `<span class="lan-port-pill lan-port-pill-open">${r.port}/${r.protocol}</span>`);
+  const closedPills = merged.filter((r) => !r.isOpen).map((r) => `<span class="lan-port-pill lan-port-pill-closed">${r.port}/${r.protocol}</span>`);
+  return [...openPills, ...closedPills].join("");
 }
 
 function getLanScanSummaryText() {
@@ -6032,7 +6078,13 @@ async function handleLanDrawerSubmit(event) {
       state.lanScan.devices[deviceIndex].portStatus = opened.length ? "open" : state.lanScan.devices[deviceIndex].portStatus;
     }
 
+    // 记录本次检测结果（所有检测过的端口，含关闭的），供卡片和列表显示。
+    state.lanScan.checkedPorts.set(device.ip, results.map((r) => ({ port: r.port, protocol: r.protocol, isOpen: r.isOpen })));
+
     renderLanScan();
+    if (deviceIndex >= 0) {
+      renderLanDeviceDrawer();
+    }
     showToast(opened.length
       ? `${device.ip} 开放 ${opened.map((entry) => entry.port).join(", ")}`
       : `${device.ip} 这些端口均未开放`, opened.length === 0);

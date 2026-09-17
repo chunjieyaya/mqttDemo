@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld("mqttApi", {
   stopWebSocketServer: () => ipcRenderer.invoke("websocket:stop-server"),
   sendWebSocketServer: (payload) => ipcRenderer.invoke("websocket:send-server", payload),
   startLanScan: (payload) => ipcRenderer.invoke("lan-scan:start", payload),
+  loadLanScanHistory: () => ipcRenderer.invoke("lan-scan:load-history"),
   stopLanScan: () => ipcRenderer.invoke("lan-scan:stop"),
   pingLanHost: (ip) => ipcRenderer.invoke("lan-scan:ping", ip),
   checkPortOpen: (ip, port, protocol) => ipcRenderer.invoke("lan-scan:check-port", ip, port, protocol),

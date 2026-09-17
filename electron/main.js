@@ -3625,8 +3625,15 @@ async function getExecutableIconPath(executablePath) {
 
 // IP 归属地缓存，避免重复查询
 const ipLocationCache = new Map();
-// 创建 ip2region 查询实例
-const ipSearcher = ip2region.create();
+// IP2Region 查询实例按需创建，避免启动时同步加载数据库文件阻塞界面。
+let ipSearcher = null;
+
+async function ensureIpSearcher() {
+  if (!ipSearcher) {
+    ipSearcher = ip2region.create();
+  }
+  return ipSearcher;
+}
 
 async function resolveIpLocation(ip) {
   // 提取纯 IP 地址（去除端口号）
@@ -3651,7 +3658,13 @@ async function resolveIpLocation(ip) {
   }
 
   try {
-    const result = ipSearcher.btreeSearchSync(pureIp);
+    const searcher = await ensureIpSearcher();
+    const result = await new Promise((resolve, reject) => {
+      searcher.btreeSearch(pureIp, (err, res) => {
+        if (err) reject(err);
+        else resolve(res);
+      });
+    });
     if (result && result.region) {
       // region 格式为 "中国|0|广东省|深圳市|联通"，转换为更友好的显示
       const parts = result.region.split('|').filter(p => p && p !== '0');
@@ -4414,6 +4427,11 @@ function registerIpcHandlers() {
     return mqttService.scanLan(String(payload || "").trim());
   });
 
+  ipcMain.handle("lan-scan:load-history", async () => {
+    await mqttService.loadLanScanHistory();
+    return mqttService.getState();
+  });
+
   ipcMain.handle("lan-scan:stop", async () => {
     return mqttService.stopLanScan();
   });
@@ -4447,7 +4465,7 @@ if (!gotTheLock) {
     await mqttService.loadConfig();
     await mqttService.loadPublishHistory();
     await mqttService.loadHttpHistory();
-    await mqttService.loadLanScanHistory();
+    // 局域网扫描历史记录按需加载，不在启动时阻塞界面。
     await mqttService.loadFavorites();
     registerIpcHandlers();
     createMainWindow();
